@@ -180,6 +180,23 @@ export class ReviewRequestService {
       // Unique(shopId, orderId) means this was a webhook re-delivery, not a real failure.
       this.logger.debug?.(`Review request already queued for order ${detected.orderId}: ${firstMessageLine(error)}`);
     }
+    // A row whose send retries ran out (bad SMTP credentials, an upstream outage) is re-armed by the next
+    // fulfillment delivery: without this the order would silently never get its request. Only 'failed' rows
+    // resurrect — 'sent' must not duplicate and 'cancelled' must not come back.
+    await this.prisma.reviewRequestEmail.updateMany({
+      where: { shopId, orderId: detected.orderId, status: 'failed' },
+      data: {
+        status: 'queued',
+        attempts: 0,
+        customerEmail: detected.email,
+        customerName: detected.customerName,
+        orderCode: detected.orderCode,
+        productIds: detected.productIds,
+        lastError: null,
+        runAt: new Date(now.getTime() + config.delay_days * DAY_MS),
+        updatedAt: now,
+      },
+    });
   }
 
   private async markEmail(id: string, status: string, attempts: number, error: string | null, runAt?: Date): Promise<void> {

@@ -48,7 +48,9 @@ export type SmtpOptions = {
   /** 'tls' = direct TLS (465); 'starttls' = plaintext then STARTTLS (587). Default by port. */
   tls?: 'tls' | 'starttls';
   /** Injected for tests; default uses cloudflare:sockets. */
-  openWire?: (host: string, port: number, secure: boolean) => Promise<SmtpWire>;
+  openWire?: (host: string, port: number, secure: boolean, wantStartTls?: boolean) => Promise<SmtpWire>;
+  /** Wall-clock deadline for the whole conversation (connect + greeting + envelope + body). Without it a server that accepts the TCP connection and then stalls pins the sending task forever. Default 30 s. */
+  timeoutMs?: number;
 };
 
 const CRLF = '\r\n';
@@ -161,9 +163,10 @@ const streamWire = (socket: Socket, serverHostname?: string): SmtpWire => {
   return wire;
 };
 
-const defaultOpenWire = async (host: string, port: number, secure: boolean): Promise<SmtpWire> => {
+const defaultOpenWire = async (host: string, port: number, secure: boolean, wantStartTls: boolean): Promise<SmtpWire> => {
   try {
-    const socket = connect({ hostname: host, port }, { secureTransport: secure ? 'on' : 'off', allowHalfOpen: false });
+    const transport = secure ? 'on' : wantStartTls ? 'starttls' : 'off';
+    const socket = connect({ hostname: host, port }, { secureTransport: transport, allowHalfOpen: false });
     return streamWire(socket);
   } catch (error) {
     throw new SmtpError('SMTP_CONNECT', `Cannot connect to ${host}:${port}: ${error instanceof Error ? error.message : String(error)}`);
@@ -171,13 +174,13 @@ const defaultOpenWire = async (host: string, port: number, secure: boolean): Pro
 };
 
 /** Sends one message over a fresh connection. Any failure leaves the socket closed. */
-export const sendSmtp = async (options: SmtpOptions, msg: SmtpMessage): Promise<void> => {
+const sendSmtpOnce = async (options: SmtpOptions, msg: SmtpMessage): Promise<void> => {
   const secure = options.tls ? options.tls === 'tls' : options.port === 465;
   const wantStartTls = !secure;
   const openWire = options.openWire ?? defaultOpenWire;
   let wire: SmtpWire;
   try {
-    wire = await openWire(options.host, options.port, secure);
+    wire = await openWire(options.host, options.port, secure, wantStartTls);
   } catch (error) {
     if (error instanceof SmtpError) throw error;
     throw new SmtpError('SMTP_CONNECT', `Cannot connect to ${options.host}:${options.port}: ${error instanceof Error ? error.message : String(error)}`);
@@ -212,4 +215,40 @@ export const sendSmtp = async (options: SmtpOptions, msg: SmtpMessage): Promise<
   } finally {
     await wire.close();
   }
+};
+
+const SMTP_DEFAULT_TIMEOUT_MS = 30_000;
+
+/**
+ * Sends one message under a wall-clock deadline. The CF socket `connect()` and `reader.read()` carry no timeout,
+ * so a black-holed server otherwise pins the DO task forever and wedges every other task behind it. On timeout the
+ * wire is closed best-effort and the task sees a retryable SMTP_SEND failure.
+ */
+export const sendSmtp = async (options: SmtpOptions, msg: SmtpMessage): Promise<void> => {
+  const timeoutMs = options.timeoutMs ?? SMTP_DEFAULT_TIMEOUT_MS;
+  // Executor form is required: the project targets ES2022/ES2023, where Promise.withResolvers does not exist.
+  const timerCleanup: { close?: () => Promise<void> } = {};
+  const deadline = new Promise<never>((_, reject) => {
+    setTimeout(() => {
+      void timerCleanup.close?.();
+      reject(new SmtpError('SMTP_SEND', `SMTP conversation timed out after ${timeoutMs} ms`));
+    }, timeoutMs);
+  });
+  const send = (async () => {
+    const wireTracker: SmtpOptions = {
+      ...options,
+      openWire: async (host, port, secure, wantStartTls = false) => {
+        const wire = await (options.openWire ?? defaultOpenWire)(host, port, secure, wantStartTls);
+        timerCleanup.close = async () => {
+          await wire.close();
+        };
+        return wire;
+      },
+    };
+    await sendSmtpOnce(wireTracker, msg);
+  })();
+  // After the deadline wins, the conversation keeps running uninterruptibly in the background; its later
+  // settlement (almost always a failure) must not surface as an unhandled rejection in the isolate.
+  send.catch(() => undefined);
+  await Promise.race([send, deadline]);
 };
