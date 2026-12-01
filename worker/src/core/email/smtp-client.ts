@@ -228,11 +228,13 @@ export const sendSmtp = async (options: SmtpOptions, msg: SmtpMessage): Promise<
   const timeoutMs = options.timeoutMs ?? SMTP_DEFAULT_TIMEOUT_MS;
   // Executor form is required: the project targets ES2022/ES2023, where Promise.withResolvers does not exist.
   const timerCleanup: { close?: () => Promise<void> } = {};
+  let cancelTimer = () => {};
   const deadline = new Promise<never>((_, reject) => {
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       void timerCleanup.close?.();
       reject(new SmtpError('SMTP_SEND', `SMTP conversation timed out after ${timeoutMs} ms`));
     }, timeoutMs);
+    cancelTimer = () => clearTimeout(timer);
   });
   const send = (async () => {
     const wireTracker: SmtpOptions = {
@@ -250,5 +252,10 @@ export const sendSmtp = async (options: SmtpOptions, msg: SmtpMessage): Promise<
   // After the deadline wins, the conversation keeps running uninterruptibly in the background; its later
   // settlement (almost always a failure) must not surface as an unhandled rejection in the isolate.
   send.catch(() => undefined);
-  await Promise.race([send, deadline]);
+  try {
+    await Promise.race([send, deadline]);
+  } finally {
+    // A pending timer keeps the Durable Object invocation open and billed until it fires.
+    cancelTimer();
+  }
 };

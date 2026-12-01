@@ -15,7 +15,7 @@
     { "pattern": "reviews-sapo.f1genz.dev/storefront/*", "zone_name": "f1genz.dev" }
   ],
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": ["*/15 * * * *"]
   },
   "alias": {
     "@nestjs/common": "./src/shims/nestjs-common.ts",
