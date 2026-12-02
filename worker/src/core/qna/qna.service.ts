@@ -110,8 +110,8 @@ export class QnaService {
   ) {}
 
   // Safety: a merchant-facing write must not fail because a webhook fan-out failed; the delivery row is the durable record.
-  private emitOutbound(storeDomain: string, event: 'qna.created' | 'qna.answered', data: Record<string, unknown>): void {
-    void this.outbound.enqueue(storeDomain, event, data).catch(() => undefined);
+  private async emitOutbound(storeDomain: string, event: 'qna.created' | 'qna.answered', data: Record<string, unknown>): Promise<void> {
+    await this.outbound.enqueue(storeDomain, event, data).catch(() => undefined);
   }
 
   private async resolveInstall(storeDomain: string): Promise<{ shopId: string }> {
@@ -156,7 +156,7 @@ export class QnaService {
       status: 'pending',
       createdAt: now,
     });
-    this.emitOutbound(storeDomain, 'qna.created', {
+    await this.emitOutbound(storeDomain, 'qna.created', {
       productId,
       questionId,
       question: dto.question,
@@ -198,7 +198,7 @@ export class QnaService {
       answer,
       dto.answered_by || 'Shop',
     );
-    this.emitOutbound(storeDomain, 'qna.answered', { productId, questionId, answer });
+    await this.emitOutbound(storeDomain, 'qna.answered', { productId, questionId, answer });
 
     return toDomainQuestion(record);
   }

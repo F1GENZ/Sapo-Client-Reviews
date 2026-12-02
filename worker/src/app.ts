@@ -322,6 +322,7 @@ export const createApp = (
   prisma: PrismaSqliteService,
   redis: SqliteRedisService,
   workerEnv: WorkerEnv,
+  options: { waitUntil?: (promise: Promise<unknown>) => void } = {},
 ): { app: Hono; container: AppContainer } => {
   const env = buildAppEnv(workerEnv);
   const defaultBodyLimitBytes = parseBodyLimitBytes(env.REQUEST_BODY_LIMIT, 1024 * 1024);
@@ -364,6 +365,7 @@ export const createApp = (
     webhookRegistrationService,
     storefrontService,
     catalogSync,
+    options.waitUntil,
   );
 
   const purchaseStore = new PurchaseStoreService(prismaAsService, env);

@@ -137,7 +137,7 @@ export class AiService {
     );
 
     try {
-      const result = await this.workersAi.run(this.model, {
+      const aiPromise = this.workersAi.run(this.model, {
         messages: [
           {
             role: 'system',
@@ -151,6 +151,15 @@ export class AiService {
         ],
         max_tokens: 250,
         temperature: 0.6,
+      });
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        aiPromise,
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('ai_timeout')), 15_000);
+        }),
+      ]).finally(() => {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
       });
       const rawText = this.extractWorkersAiText(result);
       const suggestion = stripMarkup(rawText).slice(0, MAX_SUGGESTION_LENGTH);

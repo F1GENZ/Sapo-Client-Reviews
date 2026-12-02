@@ -45,6 +45,7 @@ export class SapoService {
     private readonly webhookRegistration: WebhookRegistrationService,
     private readonly storefrontService: StorefrontService,
     private readonly catalogSync: CatalogSyncService,
+    private readonly scheduleBackground?: (promise: Promise<unknown>) => void,
   ) {}
 
   private buildAuthorizeUrl(input: { flow: 'login' | 'install'; state: string; storeDomain?: string }): string {
@@ -197,18 +198,25 @@ export class SapoService {
       }
 
       const accessToken = tokenPayload.access_token;
-      this.webhookRegistration.registerForInstall(storeDomain, accessToken)
-        .catch((err: unknown) => {
-          this.logger.error(`[install] webhook registration failed for ${storeDomain}: ${errorMessage(err)}`);
-        });
-      this.storefrontService.writeStorefrontConfig(storeDomain, accessToken)
-        .catch((err: unknown) => {
-          this.logger.error(`[install] storefront config write failed for ${storeDomain}: ${errorMessage(err)}`);
-        });
-      this.catalogSync.backfillStore(storeDomain, accessToken)
-        .catch((err: unknown) => {
-          this.logger.error(`[install] catalog backfill failed for ${storeDomain}: ${errorMessage(err)}`);
-        });
+      const postInstallWork = Promise.allSettled([
+        this.webhookRegistration.registerForInstall(storeDomain, accessToken)
+          .catch((err: unknown) => {
+            this.logger.error(`[install] webhook registration failed for ${storeDomain}: ${errorMessage(err)}`);
+          }),
+        this.storefrontService.writeStorefrontConfig(storeDomain, accessToken)
+          .catch((err: unknown) => {
+            this.logger.error(`[install] storefront config write failed for ${storeDomain}: ${errorMessage(err)}`);
+          }),
+        this.catalogSync.backfillStore(storeDomain, accessToken)
+          .catch((err: unknown) => {
+            this.logger.error(`[install] catalog backfill failed for ${storeDomain}: ${errorMessage(err)}`);
+          }),
+      ]);
+      if (this.scheduleBackground) {
+        this.scheduleBackground(postInstallWork);
+      } else {
+        void postInstallWork;
+      }
 
       this.logger.log(`[install] creating handoff for ${storeDomain}`);
       return this.sessionService.createHandoff(storeDomain, oauthState.redirectTo);

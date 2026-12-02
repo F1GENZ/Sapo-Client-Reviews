@@ -365,23 +365,21 @@ export class PurchaseStoreService {
 
   private async applyOrder(parsed: ParsedOrder): Promise<boolean> {
     const { shopId, orderId } = parsed;
-    const lockKey = `${shopId}:${orderId}`;
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-        if (parsed.sourceUpdatedAt !== null) {
-          const stored = await tx.customerPurchase.aggregate({
-            where: { shopId, orderId },
-            _max: { sourceUpdatedAt: true },
-          });
-          const storedAt = stored._max.sourceUpdatedAt;
-          if (storedAt !== null && parsed.sourceUpdatedAt < storedAt) return false;
-        }
-        await tx.customerPurchase.deleteMany({
-          where: { shopId, orderId, productId: { notIn: parsed.productIds } },
+      if (parsed.sourceUpdatedAt !== null) {
+        const stored = await this.prisma.customerPurchase.aggregate({
+          where: { shopId, orderId },
+          _max: { sourceUpdatedAt: true },
         });
-        for (const row of parsed.rows) {
-          await tx.customerPurchase.upsert({
+        const storedAt = stored._max.sourceUpdatedAt;
+        if (storedAt !== null && parsed.sourceUpdatedAt < storedAt) return false;
+      }
+      const ops: Array<Promise<unknown>> = [
+        this.prisma.customerPurchase.deleteMany({
+          where: { shopId, orderId, productId: { notIn: parsed.productIds } },
+        }),
+        ...parsed.rows.map((row) =>
+          this.prisma.customerPurchase.upsert({
             where: {
               shopId_productId_orderId: {
                 shopId: row.shopId,
@@ -421,10 +419,11 @@ export class PurchaseStoreService {
               rawPayload: row.rawPayload,
               updatedAt: BigInt(Date.now()),
             },
-          });
-        }
-        return true;
-      });
+          }),
+        ),
+      ];
+      await this.prisma.$transaction(ops);
+      return true;
     } catch (error) {
       this.logger.warn(
         `Customer purchase sync failed: ${

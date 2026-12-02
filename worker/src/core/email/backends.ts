@@ -1,5 +1,8 @@
+import { withDeadline } from '../common/deadline';
 import { sendSmtp, SmtpError, type SmtpMessage } from './smtp-client';
 import type { ReviewRequestConfig } from './review-request-config';
+
+const EMAIL_API_TIMEOUT_MS = 15_000;
 
 // One EmailSender per configured backend. 'smtp' (Gmail app-password or any generic host) goes through
 // the TCP socket client; 'resend' and 'sendgrid' are plain HTTPS APIs through the injected fetch
@@ -59,12 +62,15 @@ const resendSender = (config: ReviewRequestConfig, openSecret: SecretOpener, fet
   const from = config.from_name ? `${config.from_name} <${config.from_email}>` : config.from_email;
   return {
     send: async (msg) => {
-      const response = await fetcher('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from, to: msg.to, subject: msg.subject, text: msg.text, html: msg.html }),
+      await withDeadline(EMAIL_API_TIMEOUT_MS, async (signal) => {
+        const response = await fetcher('https://api.resend.com/emails', {
+          method: 'POST',
+          signal,
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from, to: msg.to, subject: msg.subject, text: msg.text, html: msg.html }),
+        });
+        if (!response.ok) throw new HttpApiError('resend', response.status, await readBodySnippet(response));
       });
-      if (!response.ok) throw new HttpApiError('resend', response.status, await readBodySnippet(response));
     },
   };
 };
@@ -75,20 +81,23 @@ const sendgridSender = (config: ReviewRequestConfig, openSecret: SecretOpener, f
   const from = config.from_name ? { email: config.from_email, name: config.from_name } : { email: config.from_email };
   return {
     send: async (msg) => {
-      const response = await fetcher('https://api.sendgrid.com/v3/mail/send', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          personalizations: [{ to: msg.to.map((email) => ({ email })) }],
-          from,
-          subject: msg.subject,
-          content: [
-            { type: 'text/plain', value: msg.text },
-            { type: 'text/html', value: msg.html },
-          ],
-        }),
+      await withDeadline(EMAIL_API_TIMEOUT_MS, async (signal) => {
+        const response = await fetcher('https://api.sendgrid.com/v3/mail/send', {
+          method: 'POST',
+          signal,
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            personalizations: [{ to: msg.to.map((email) => ({ email })) }],
+            from,
+            subject: msg.subject,
+            content: [
+              { type: 'text/plain', value: msg.text },
+              { type: 'text/html', value: msg.html },
+            ],
+          }),
+        });
+        if (!response.ok) throw new HttpApiError('sendgrid', response.status, await readBodySnippet(response));
       });
-      if (!response.ok) throw new HttpApiError('sendgrid', response.status, await readBodySnippet(response));
     },
   };
 };

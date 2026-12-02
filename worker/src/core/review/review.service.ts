@@ -341,8 +341,8 @@ export class ReviewService {
   }
 
   // Safety: a merchant-facing write must not fail because a webhook fan-out failed; the delivery row is the durable record.
-  private emitOutbound(storeDomain: string, event: OutboundEvent, data: Record<string, unknown>): void {
-    void this.outbound
+  private async emitOutbound(storeDomain: string, event: OutboundEvent, data: Record<string, unknown>): Promise<void> {
+    await this.outbound
       .enqueue(storeDomain, event, data)
       .catch((error: unknown) => {
         this.logger.warn(
@@ -670,7 +670,7 @@ export class ReviewService {
         await this.syncPublicSummary(storeDomain, token, productId);
       }
 
-      this.emitOutbound(storeDomain, 'review.created', {
+      await this.emitOutbound(storeDomain, 'review.created', {
         productId,
         reviewId,
         rating: dto.rating,
@@ -679,7 +679,7 @@ export class ReviewService {
         created_at: dto.created_at ?? now,
       });
       if (status === 'approved') {
-        this.emitOutbound(storeDomain, 'review.approved', { productId, reviewId, rating: dto.rating });
+        await this.emitOutbound(storeDomain, 'review.approved', { productId, reviewId, rating: dto.rating });
       }
 
       return {
@@ -862,7 +862,7 @@ export class ReviewService {
     }
 
     if (removedMedia.length) await this.media.deleteByUrls(removedMedia, storeDomain);
-    this.emitOutbound(storeDomain, 'review.updated', {
+    await this.emitOutbound(storeDomain, 'review.updated', {
       productId,
       reviewId,
       rating: result.rating,
@@ -890,7 +890,7 @@ export class ReviewService {
       await this.syncPublicSummary(storeDomain, token, productId);
 
       if (existing.status !== status) {
-        this.emitOutbound(
+        await this.emitOutbound(
           storeDomain,
           status === 'approved' ? 'review.approved' : 'review.updated',
           { productId, reviewId, rating: existing.rating, status },
@@ -940,7 +940,7 @@ export class ReviewService {
 
       await this.syncPublicSummary(storeDomain, token, productId);
       if (normalizedReply) {
-        this.emitOutbound(storeDomain, 'review.replied', { productId, reviewId });
+        await this.emitOutbound(storeDomain, 'review.replied', { productId, reviewId });
       }
       const mapped = toDomainReview({
         ...existing,
@@ -1029,7 +1029,7 @@ export class ReviewService {
 
     if (ownedMedia.length) await this.media.deleteByUrls(ownedMedia, storeDomain);
     if (result.deleted) {
-      this.emitOutbound(storeDomain, 'review.deleted', { productId, reviewId });
+      await this.emitOutbound(storeDomain, 'review.deleted', { productId, reviewId });
     }
     return result;
   }

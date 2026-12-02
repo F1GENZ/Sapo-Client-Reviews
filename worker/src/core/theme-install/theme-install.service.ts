@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, HttpException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { AiService } from '../ai/ai.service';
+import { withDeadline } from '../common/deadline';
 import { APP_ENV } from '../config/app-config.module';
 import type { AppEnv } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
@@ -701,11 +702,14 @@ export class ThemeInstallService {
   private async liveSignals(storeDomain: string, token: string): Promise<{ loader: boolean; widget: boolean }> {
     const body = async (path: string): Promise<string> => {
       try {
-        const res = await this.http(`https://${storeDomain}${path}`, {
-          redirect: 'follow',
-          headers: { 'cache-control': 'no-cache', 'user-agent': 'F1GENZ-ThemeInstall/1.0' },
+        return await withDeadline(10_000, async (signal) => {
+          const res = await this.http(`https://${storeDomain}${path}`, {
+            redirect: 'follow',
+            signal,
+            headers: { 'cache-control': 'no-cache', 'user-agent': 'F1GENZ-ThemeInstall/1.0' },
+          });
+          return res.status === 200 ? await res.text() : '';
         });
-        return res.status === 200 ? await res.text() : '';
       } catch {
         return '';
       }
@@ -734,13 +738,16 @@ export class ThemeInstallService {
       path = '/collections/all';
     }
     await new Promise((r) => setTimeout(r, this.settleMs));
-    const res = await this.http(`https://${storeDomain}${path}`, {
-      redirect: 'follow',
-      headers: { 'cache-control': 'no-cache', 'user-agent': 'F1GENZ-ThemeInstall/1.0' },
+    const { status, body } = await withDeadline(10_000, async (signal) => {
+      const res = await this.http(`https://${storeDomain}${path}`, {
+        redirect: 'follow',
+        signal,
+        headers: { 'cache-control': 'no-cache', 'user-agent': 'F1GENZ-ThemeInstall/1.0' },
+      });
+      return { status: res.status, body: await res.text() };
     });
-    const body = await res.text();
-    const ok = res.status === 200 && !LIQUID_ERROR_RE.test(body);
-    checks.push({ name: `live:${path}`, ok, detail: `HTTP ${res.status}${LIQUID_ERROR_RE.test(body) ? ', có lỗi Liquid' : ''}` });
+    const ok = status === 200 && !LIQUID_ERROR_RE.test(body);
+    checks.push({ name: `live:${path}`, ok, detail: `HTTP ${status}${LIQUID_ERROR_RE.test(body) ? ', có lỗi Liquid' : ''}` });
     const marker = kind === 'loader' ? LOADER_MARKER : kind === 'widget' ? WIDGET_MARKER : BADGE_TAG;
     if (ok && !body.includes(marker)) {
       warnings.push(`Chưa thấy ${kind} trong HTML của ${path} (có thể do bộ đệm của Sapo hoặc trang chưa có sản phẩm).`);

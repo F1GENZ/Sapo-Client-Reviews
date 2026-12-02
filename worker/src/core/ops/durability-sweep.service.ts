@@ -254,22 +254,20 @@ export class DurabilitySweepService implements OnModuleInit, OnModuleDestroy {
       cursor = installs[installs.length - 1].id;
       for (const install of installs) {
         try {
-          const purged = await this.prisma.$transaction(async (tx) => {
-            const stillEligible = await tx.appInstall.findFirst({
-              where: { ...eligible, id: install.id },
-              select: { id: true },
-            });
-            if (!stillEligible) return null;
-            const purchases = await tx.customerPurchase.deleteMany({ where: { shopId: install.shopId } });
-            const events = await tx.webhookEvent.deleteMany({
-              where: { OR: [{ shopId: install.shopId }, { resolvedStoreDomain: install.storeDomain }] },
-            });
-            return { purchases: purchases.count, events: events.count };
+          const stillEligible = await this.prisma.appInstall.findFirst({
+            where: { ...eligible, id: install.id },
+            select: { id: true },
           });
-          if (purged) {
+          if (stillEligible) {
+            const [purchases, events] = (await this.prisma.$transaction([
+              this.prisma.customerPurchase.deleteMany({ where: { shopId: install.shopId } }),
+              this.prisma.webhookEvent.deleteMany({
+                where: { OR: [{ shopId: install.shopId }, { resolvedStoreDomain: install.storeDomain }] },
+              }),
+            ])) as [{ count: number }, { count: number }];
             totals.shops += 1;
-            totals.purchases += purged.purchases;
-            totals.events += purged.events;
+            totals.purchases += purchases.count;
+            totals.events += events.count;
           }
         } catch (error) {
           this.logger.warn(`Uninstall retention purge failed for ${install.storeDomain}: ${error instanceof Error ? error.message : 'unknown error'}`);

@@ -17,12 +17,14 @@ import type {
   SapoWebhook,
 } from './sapo.types';
 import { normalizeMetafieldPayload } from './sapo.types';
+import { withDeadline } from '../common/deadline';
 
 const NUMERIC_ID_REGEX = /^\d{1,20}$/;
 const METAFIELD_PAGE_LIMIT = 250;
 const METAFIELD_MAX_PAGES = 20;
 const DEFAULT_RETRY_AFTER_SECONDS = 2;
 const MAX_RETRIES = 5;
+const SAPO_API_TIMEOUT_MS = 15_000;
 
 const parseRetryAfterHeader = (headers: Headers): number => {
   const value = headers.get('retry-after');
@@ -139,14 +141,17 @@ export class SapoApiService {
   private async fetch(storeDomain: string, accessToken: string, path: string, init: RequestInit = {}): Promise<Response> {
     return this.throttledRequest(storeDomain, async () => {
       const url = this.buildUrl(storeDomain, path);
-      const res = await fetch(url, {
-        ...init,
-        headers: {
-          'X-Sapo-Access-Token': accessToken,
-          Accept: 'application/json',
-          ...init.headers,
-        },
-      });
+      const res = await withDeadline(SAPO_API_TIMEOUT_MS, (signal) =>
+        fetch(url, {
+          ...init,
+          signal: init.signal ?? signal,
+          headers: {
+            'X-Sapo-Access-Token': accessToken,
+            Accept: 'application/json',
+            ...init.headers,
+          },
+        }),
+      );
       const pauseMs = callLimitPauseMs(res.headers);
       if (pauseMs > 0) this.extendCooldown(storeDomain, pauseMs);
       if (!res.ok) {
@@ -179,19 +184,22 @@ export class SapoApiService {
       client_secret: this.env.SAPO_CLIENT_SECRET,
     });
     const url = `https://${storeDomain}/admin/oauth/access_token`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: params.toString(),
+    return withDeadline(SAPO_API_TIMEOUT_MS, async (signal) => {
+      const res = await fetch(url, {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: params.toString(),
+      });
+      if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+        throw new UnauthorizedException('Sapo rejected the authorization code');
+      }
+      if (!res.ok) {
+        this.logger.warn(`Sapo token exchange failed for ${storeDomain}: HTTP ${res.status}`);
+        throw new BadGatewayException('Sapo token exchange failed');
+      }
+      return res.json() as Promise<OAuthTokenPayload>;
     });
-    if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
-      throw new UnauthorizedException('Sapo rejected the authorization code');
-    }
-    if (!res.ok) {
-      this.logger.warn(`Sapo token exchange failed for ${storeDomain}: HTTP ${res.status}`);
-      throw new BadGatewayException('Sapo token exchange failed');
-    }
-    return res.json() as Promise<OAuthTokenPayload>;
   }
 
   async getShop(storeDomain: string, accessToken: string): Promise<SapoShop> {
