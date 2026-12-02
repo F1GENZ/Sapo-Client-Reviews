@@ -802,8 +802,16 @@ export class PrismaSqliteService {
     const data = serializeRow(cfg, row);
 
     this.sql.exec(
-      `INSERT OR REPLACE INTO "${cfg.table}" ("id", "shopId", "storeDomain", "productId", "status", "createdAt", "updatedAt", "data")
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO "${cfg.table}" ("id", "shopId", "storeDomain", "productId", "status", "createdAt", "updatedAt", "data")
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT("id") DO UPDATE SET
+         "shopId" = excluded."shopId",
+         "storeDomain" = excluded."storeDomain",
+         "productId" = excluded."productId",
+         "status" = excluded."status",
+         "createdAt" = excluded."createdAt",
+         "updatedAt" = excluded."updatedAt",
+         "data" = excluded."data"`,
       id,
       shopId,
       storeDomain,

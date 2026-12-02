@@ -189,7 +189,7 @@ export class AiService {
       schema: 'chèn dòng include JSON-LD: ngay sau dòng include của khối đánh giá trong template sản phẩm',
     }[input.target];
     try {
-      const result = await Promise.race([this.workersAi.run(this.model, {
+      const aiPromise = this.workersAi.run(this.model, {
         messages: [
           {
             role: 'system',
@@ -211,7 +211,16 @@ export class AiService {
         ],
         max_tokens: 120,
         temperature: 0,
-      }), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Workers AI timeout')), AI_TIMEOUT_MS))]);
+      });
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        aiPromise,
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('Workers AI timeout')), AI_TIMEOUT_MS);
+        }),
+      ]).finally(() => {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+      });
       const answer =
         result && typeof result === 'object' && 'response' in result && result.response && typeof result.response === 'object'
           ? result.response

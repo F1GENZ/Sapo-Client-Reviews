@@ -59,6 +59,21 @@ type SweepStep =
   | 'uninstallRetention'
   | 'mediaOrphans';
 
+const hasSweepActivity = (report: SweepReport): boolean =>
+  (report.outboundReclaim?.reclaimed ?? 0) > 0 ||
+  (report.outboundDispatch?.attempted ?? 0) > 0 ||
+  (report.webhookReclaim?.reclaimed ?? 0) > 0 ||
+  (report.webhookReclaim?.failed ?? 0) > 0 ||
+  (report.webhookRetry?.attempted ?? 0) > 0 ||
+  (report.metafields?.processed ?? 0) > 0 ||
+  (report.webhookRetention?.deleted ?? 0) > 0 ||
+  (report.emailQueue?.attempted ?? 0) > 0 ||
+  (report.emailRetention?.deleted ?? 0) > 0 ||
+  (report.uninstallRetention?.shops ?? 0) > 0 ||
+  (report.uninstallRetention?.purchases ?? 0) > 0 ||
+  (report.uninstallRetention?.events ?? 0) > 0 ||
+  (report.mediaOrphans?.deleted ?? 0) > 0;
+
 @Injectable()
 export class DurabilitySweepService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DurabilitySweepService.name);
@@ -132,7 +147,11 @@ export class DurabilitySweepService implements OnModuleInit, OnModuleDestroy {
         }
         this.lastOrphanAt = now.getTime();
       }
-      await recordDurabilitySweep(this.redis, { at: Date.now(), skipped: null, errors: report.errors });
+      await recordDurabilitySweep(
+        this.redis,
+        { at: Date.now(), skipped: null, errors: report.errors },
+        { forcePersist: hasSweepActivity(report) },
+      );
       return report;
     } finally {
       if (lock) await this.redis.releaseLock(lock).catch(() => false);
