@@ -59,7 +59,7 @@ const buildSnippets = ({ apiUrl, storeDomain }) => ({
   schemaComponent: `<f1genz-product-schema
   product-id="{{ product.id }}"
   storeDomain="${storeDomain}"
-  product-name="{{ product.title | escape }}"
+  product-name="{{ product.name | escape }}"
   brand="{{ product.vendor | escape }}"
 ></f1genz-product-schema>`,
 

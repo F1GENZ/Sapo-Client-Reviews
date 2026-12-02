@@ -220,3 +220,30 @@ test('P1-3: Admin Settings renders from_email and from_name fields for resend/se
   assert.match(block, /urs\("from_email"/, 'from_email input must be bound for resend/sendgrid');
   assert.match(block, /urs\("from_name"/, 'from_name input must be bound for resend/sendgrid');
 });
+
+test('P2-1: storefront CSS copies contain zero decorative/focus outline declarations and stay byte-identical', () => {
+  const srcCss = fs.readFileSync(path.join(repoRoot, 'storefront/snippets/f1genz-storefront.css'), 'utf8');
+  const pubCss = fs.readFileSync(path.join(repoRoot, 'worker/public/storefront/f1genz-storefront.css'), 'utf8');
+  assert.equal(srcCss, pubCss, 'storefront CSS copies must stay byte-identical');
+  assert.doesNotMatch(srcCss, /(?:^|[{;\s])outline\s*:\s*(?!none\b|0\b)[^\s;{}][^;{}]*;/im, 'CSS must not set visible outline (only outline: none allowed)');
+  assert.doesNotMatch(srcCss, /outline-offset\s*:/i, 'CSS must not use outline-offset');
+});
+
+test('P2-2 & P2-3: storefront JS loads page 1 only on PDP init and shares CONFIG_CACHE in bootPopup', async () => {
+  const srcJs = fs.readFileSync(storefrontJsPath, 'utf8');
+  const pubJs = fs.readFileSync(path.join(repoRoot, 'worker/public/storefront/f1genz-storefront.js'), 'utf8');
+  assert.equal(srcJs, pubJs, 'storefront JS copies must stay byte-identical');
+  assert.doesNotMatch(srcJs, /function fetchAllPublicPages/, 'must not eagerly fetch all pages on PDP load');
+  assert.match(srcJs, /config = await getWidgetConfig\(api, storeDomain\)/, 'bootPopup must reuse getWidgetConfig cache');
+  assert.match(srcJs, /const resolved = resolveRuntimeApiUrl\(\)/, 'popupApiBase must fallback to resolveRuntimeApiUrl');
+  assert.match(srcJs, /window\.clearInterval\(intervalId\)/, 'popup interval must be cleared on dismiss/cap');
+});
+
+test('P2-4 & P2-5: Admin Dev snippet uses product.name and Settings clears smtp.gmail.com when switching to custom SMTP', () => {
+  const devJsx = fs.readFileSync(path.join(repoRoot, 'client/src/pages/dev/index.jsx'), 'utf8');
+  assert.match(devJsx, /product-name="\{\{\s*product\.name\s*\|\s*escape\s*\}\}"/);
+  assert.doesNotMatch(devJsx, /product\.title/);
+
+  const settingsJsx = fs.readFileSync(settingsJsxPath, 'utf8');
+  assert.match(settingsJsx, /currentHost === "smtp\.gmail\.com" \? ""/, 'switching from Gmail to SMTP khác must clear smtp.gmail.com host');
+});

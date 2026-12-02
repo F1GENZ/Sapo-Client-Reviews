@@ -2034,7 +2034,18 @@ const SettingsPage = () => {
                             };
                           });
                         } else if (v === "smtp") {
-                          urs("backend", "smtp");
+                          setRrDraft((prev) => {
+                            const base = prev ?? normalizeReviewRequestSettings(reviewRequestSettings);
+                            const currentHost = String(base.smtp?.host || "").trim().toLowerCase();
+                            return {
+                              ...base,
+                              backend: "smtp",
+                              smtp: {
+                                ...base.smtp,
+                                host: currentHost === "smtp.gmail.com" ? "" : base.smtp?.host || "",
+                              },
+                            };
+                          });
                         } else {
                           urs("backend", v);
                         }

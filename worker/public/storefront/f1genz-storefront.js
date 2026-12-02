@@ -519,14 +519,20 @@
     return { total, answered, unanswered: total - answered };
   }
 
+  const REVIEW_PAGE_STATE = new Map();
+  const QNA_PAGE_STATE = new Map();
+
   function clearReviewCache(apiUrl, storeDomain, productId) {
     const key = reviewCacheKey(apiUrl, storeDomain, productId);
     REVIEW_LIST_CACHE.delete(key);
     REVIEW_SUMMARY_CACHE.delete(key);
+    REVIEW_PAGE_STATE.delete(key);
   }
 
   function clearQnaCache(apiUrl, storeDomain, productId) {
-    QNA_LIST_CACHE.delete(reviewCacheKey(apiUrl, storeDomain, productId));
+    const key = reviewCacheKey(apiUrl, storeDomain, productId);
+    QNA_LIST_CACHE.delete(key);
+    QNA_PAGE_STATE.delete(key);
   }
 
   function readPublicPage(payload) {
@@ -538,59 +544,143 @@
     return { rows: [], total: null };
   }
 
-  async function fetchAllPublicPages(baseUrl, storeDomain) {
-    const seen = new Set();
-    const rows = [];
-    for (let pageNumber = 1; pageNumber <= PUBLIC_MAX_PAGES; pageNumber += 1) {
-      let payload;
-      try {
-        payload = await fetchJSON(`${baseUrl}?page=${pageNumber}&limit=${PUBLIC_PAGE_SIZE}`, storeDomain);
-      } catch (error) {
-        if (pageNumber === 1) throw error;
-        break;
-      }
-      const page = readPublicPage(payload);
-      let added = 0;
-      page.rows.forEach((row) => {
-        const key = String(row && row.id != null ? row.id : '');
-        if (key && seen.has(key)) return;
-        if (key) seen.add(key);
-        rows.push(row);
-        added += 1;
-      });
-      if (!added || page.rows.length < PUBLIC_PAGE_SIZE || (page.total !== null && rows.length >= page.total)) break;
-    }
-    return rows;
+  async function fetchPublicPage(baseUrl, storeDomain, pageNumber) {
+    const payload = await fetchJSON(`${baseUrl}?page=${pageNumber}&limit=${PUBLIC_PAGE_SIZE}`, storeDomain);
+    const page = readPublicPage(payload);
+    return {
+      rows: page.rows,
+      total: page.total,
+      pageNumber,
+    };
   }
 
-  function getPublicReviews(apiUrl, storeDomain, productId) {
-    const normalizedProductId = String(productId || '').trim();
-    if (!apiUrl || !storeDomain || !normalizedProductId) return Promise.resolve([]);
-    const cacheKey = reviewCacheKey(apiUrl, storeDomain, normalizedProductId);
-    if (REVIEW_LIST_CACHE.has(cacheKey)) return REVIEW_LIST_CACHE.get(cacheKey);
+  function appendUniqueRows(state, incomingRows, total) {
+    let added = 0;
+    incomingRows.forEach((row) => {
+      const key = String(row && row.id != null ? row.id : '');
+      if (key && state.seen.has(key)) return;
+      if (key) state.seen.add(key);
+      state.rows.push(row);
+      added += 1;
+    });
+    if (total !== null) state.total = total;
+    state.hasMore =
+      added > 0 &&
+      incomingRows.length >= PUBLIC_PAGE_SIZE &&
+      state.nextPage <= PUBLIC_MAX_PAGES &&
+      (state.total === null || state.rows.length < state.total);
+    return added;
+  }
 
-    const request = fetchAllPublicPages(`${apiUrl}/api/public/reviews/${encodeURIComponent(normalizedProductId)}`, storeDomain)
-      .catch((error) => {
-        REVIEW_LIST_CACHE.delete(cacheKey);
-        throw error;
-      });
-    REVIEW_LIST_CACHE.set(cacheKey, request);
-    return request;
+  function createPagedLoader(cacheMap, stateMap, endpointSegment) {
+    const getFirstPage = (apiUrl, storeDomain, productId) => {
+      const normalizedProductId = String(productId || '').trim();
+      if (!apiUrl || !storeDomain || !normalizedProductId) return Promise.resolve([]);
+      const cacheKey = reviewCacheKey(apiUrl, storeDomain, normalizedProductId);
+      if (cacheMap.has(cacheKey)) return cacheMap.get(cacheKey);
+
+      const baseUrl = `${apiUrl}/api/public/${endpointSegment}/${encodeURIComponent(normalizedProductId)}`;
+      const request = fetchPublicPage(baseUrl, storeDomain, 1)
+        .then((page) => {
+          const state = {
+            baseUrl,
+            storeDomain,
+            rows: [],
+            seen: new Set(),
+            total: page.total,
+            nextPage: 2,
+            hasMore: false,
+            inFlight: null,
+          };
+          appendUniqueRows(state, page.rows, page.total);
+          stateMap.set(cacheKey, state);
+          return state.rows.slice();
+        })
+        .catch((error) => {
+          cacheMap.delete(cacheKey);
+          stateMap.delete(cacheKey);
+          throw error;
+        });
+      cacheMap.set(cacheKey, request);
+      return request;
+    };
+
+    const loadMore = async (apiUrl, storeDomain, productId, options = {}) => {
+      const normalizedProductId = String(productId || '').trim();
+      if (!apiUrl || !storeDomain || !normalizedProductId) return [];
+      const cacheKey = reviewCacheKey(apiUrl, storeDomain, normalizedProductId);
+      const state = stateMap.get(cacheKey);
+      if (!state) return getFirstPage(apiUrl, storeDomain, normalizedProductId);
+      const targetCount = typeof options.targetCount === 'number' ? options.targetCount : Infinity;
+      const loadAll = Boolean(options.all);
+      if (!state.hasMore || (!loadAll && state.rows.length >= targetCount)) {
+        return state.rows.slice();
+      }
+      if (state.inFlight) {
+        await state.inFlight;
+        if (!state.hasMore || (!loadAll && state.rows.length >= targetCount)) {
+          return state.rows.slice();
+        }
+      }
+      const run = (async () => {
+        while (state.hasMore && state.nextPage <= PUBLIC_MAX_PAGES && (loadAll || state.rows.length < targetCount)) {
+          const pageNumber = state.nextPage;
+          state.nextPage += 1;
+          try {
+            const page = await fetchPublicPage(state.baseUrl, state.storeDomain, pageNumber);
+            appendUniqueRows(state, page.rows, page.total);
+          } catch {
+            state.hasMore = false;
+            break;
+          }
+          if (!loadAll && targetCount === Infinity) break;
+        }
+        cacheMap.set(cacheKey, Promise.resolve(state.rows.slice()));
+        return state.rows.slice();
+      })();
+      state.inFlight = run;
+      try {
+        return await run;
+      } finally {
+        if (state.inFlight === run) state.inFlight = null;
+      }
+    };
+
+    const getMeta = (apiUrl, storeDomain, productId) => {
+      const normalizedProductId = String(productId || '').trim();
+      if (!apiUrl || !storeDomain || !normalizedProductId) return { hasMore: false, total: null };
+      const state = stateMap.get(reviewCacheKey(apiUrl, storeDomain, normalizedProductId));
+      return state ? { hasMore: state.hasMore, total: state.total } : { hasMore: false, total: null };
+    };
+
+    return { getFirstPage, loadMore, getMeta };
+  }
+
+  const PUBLIC_REVIEWS_LOADER = createPagedLoader(REVIEW_LIST_CACHE, REVIEW_PAGE_STATE, 'reviews');
+  const PUBLIC_QNA_LOADER = createPagedLoader(QNA_LIST_CACHE, QNA_PAGE_STATE, 'qna');
+
+  function getPublicReviews(apiUrl, storeDomain, productId) {
+    return PUBLIC_REVIEWS_LOADER.getFirstPage(apiUrl, storeDomain, productId);
+  }
+
+  function loadMorePublicReviews(apiUrl, storeDomain, productId, options) {
+    return PUBLIC_REVIEWS_LOADER.loadMore(apiUrl, storeDomain, productId, options);
+  }
+
+  function getPublicReviewsMeta(apiUrl, storeDomain, productId) {
+    return PUBLIC_REVIEWS_LOADER.getMeta(apiUrl, storeDomain, productId);
   }
 
   function getPublicQuestions(apiUrl, storeDomain, productId) {
-    const normalizedProductId = String(productId || '').trim();
-    if (!apiUrl || !storeDomain || !normalizedProductId) return Promise.resolve([]);
-    const cacheKey = reviewCacheKey(apiUrl, storeDomain, normalizedProductId);
-    if (QNA_LIST_CACHE.has(cacheKey)) return QNA_LIST_CACHE.get(cacheKey);
+    return PUBLIC_QNA_LOADER.getFirstPage(apiUrl, storeDomain, productId);
+  }
 
-    const request = fetchAllPublicPages(`${apiUrl}/api/public/qna/${encodeURIComponent(normalizedProductId)}`, storeDomain)
-      .catch((error) => {
-        QNA_LIST_CACHE.delete(cacheKey);
-        throw error;
-      });
-    QNA_LIST_CACHE.set(cacheKey, request);
-    return request;
+  function loadMorePublicQuestions(apiUrl, storeDomain, productId, options) {
+    return PUBLIC_QNA_LOADER.loadMore(apiUrl, storeDomain, productId, options);
+  }
+
+  function getPublicQuestionsMeta(apiUrl, storeDomain, productId) {
+    return PUBLIC_QNA_LOADER.getMeta(apiUrl, storeDomain, productId);
   }
 
   function getReviewSummary(apiUrl, storeDomain, productId) {
@@ -1444,6 +1534,7 @@
         this.state.filterHasMedia = false;
         this.state.page = 1;
         this.renderReviewRegions({ summary: true, list: true, modal: false, lightbox: false });
+        if (this.state.filterStar > 0) this.ensureReviewsLoaded({ all: true });
         return;
       }
       if (filterMedia !== null) {
@@ -1451,6 +1542,7 @@
         this.state.filterStar = 0;
         this.state.page = 1;
         this.renderReviewRegions({ summary: true, list: true, modal: false, lightbox: false });
+        if (this.state.filterHasMedia) this.ensureReviewsLoaded({ all: true });
         return;
       }
 
@@ -1492,11 +1584,13 @@
       }
       if (action === 'page-next') {
         this.state.page += 1;
+        this.ensureReviewsForCurrentPage();
         this.renderListRegion();
         return;
       }
       if (action === 'page-set') {
         this.state.page = Math.max(1, Number.parseInt(actionNode.getAttribute('data-page') || '1', 10));
+        this.ensureReviewsForCurrentPage();
         this.renderListRegion();
         return;
       }
@@ -1570,6 +1664,7 @@
         this.state.sortBy = target.value;
         this.state.page = 1;
         this.renderReviewRegions({ summary: true, list: true, modal: false, lightbox: false });
+        if (this.state.sortBy === 'oldest') this.ensureReviewsLoaded({ all: true });
         return;
       }
       if (target.id === 'f1genz-sapo-review-input-media') {
@@ -1873,6 +1968,28 @@
         </div></div>`;
     }
 
+    async ensureReviewsLoaded(options = {}) {
+      const meta = getPublicReviewsMeta(this.apiUrl, this.storeDomain, this.productId);
+      if (!meta.hasMore) return;
+      try {
+        const reviews = await loadMorePublicReviews(this.apiUrl, this.storeDomain, this.productId, options);
+        this.state.reviews = Array.isArray(reviews)
+          ? reviews.map((review) => normalizeReview(review, this.config))
+          : [];
+        this.state.reviewsVersion += 1;
+        this.invalidateFilteredReviewsCache();
+        this.renderListRegion();
+      } catch {}
+    }
+
+    ensureReviewsForCurrentPage() {
+      const pageSize = normalizePageSize(this.config.reviewItemsPerPage, 5);
+      const needed = this.state.page * pageSize;
+      if (needed > this.state.reviews.length) {
+        this.ensureReviewsLoaded({ targetCount: needed });
+      }
+    }
+
     renderReviewList() {
       const filtered = this.getFilteredReviews();
       if (!filtered.length) {
@@ -1881,7 +1998,11 @@
       }
 
       const pageSize = normalizePageSize(this.config.reviewItemsPerPage, 5);
-      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      const meta = getPublicReviewsMeta(this.apiUrl, this.storeDomain, this.productId);
+      const unfilteredCount = !this.state.filterStar && !this.state.filterHasMedia && meta.hasMore
+        ? Math.max(filtered.length, Number(meta.total || this.state.summary?.count || filtered.length))
+        : filtered.length;
+      const totalPages = Math.max(1, Math.ceil(unfilteredCount / pageSize));
       const currentPage = Math.min(this.state.page, totalPages);
       if (currentPage !== this.state.page) this.state.page = currentPage;
       const startIndex = (currentPage - 1) * pageSize;
@@ -2111,17 +2232,33 @@
       }
       if (action === 'page-next') {
         this.state.page += 1;
+        this.ensureQuestionsForCurrentPage();
         this.render();
         return;
       }
       if (action === 'page-set') {
         this.state.page = Math.max(1, Number.parseInt(actionNode.getAttribute('data-page') || '1', 10));
+        this.ensureQuestionsForCurrentPage();
         this.render();
         return;
       }
       if (action === 'submit-form') {
         this.submitForm();
       }
+    }
+
+    async ensureQuestionsForCurrentPage() {
+      const meta = getPublicQuestionsMeta(this.apiUrl, this.storeDomain, this.productId);
+      if (!meta.hasMore) return;
+      const pageSize = normalizePageSize(this.config.qnaItemsPerPage, 5);
+      const needed = this.state.page * pageSize;
+      if (needed <= this.state.questions.length) return;
+      try {
+        const questions = await loadMorePublicQuestions(this.apiUrl, this.storeDomain, this.productId, { targetCount: needed });
+        this.state.questions = Array.isArray(questions) ? questions : [];
+        this.state.summary = calculateQnaSummaryFromQuestions(this.state.questions);
+        this.render();
+      } catch {}
     }
 
     async openForm() {
@@ -3254,6 +3391,8 @@
         const fromAttr = normalizeApiUrl(el.getAttribute('data-api-url'));
         if (fromAttr) return fromAttr;
       }
+      const resolved = resolveRuntimeApiUrl();
+      if (resolved) return resolved;
       return normalizeApiUrl(window.location.origin);
     };
     const popupStoreDomain = () => {
@@ -3292,9 +3431,7 @@
       if (!api || !storeDomain) return;
       let config;
       try {
-        const res = await fetch(`${api}/api/public/reviews/config/widget?storeDomain=${encodeURIComponent(storeDomain)}`);
-        const json = await res.json();
-        config = json && typeof json === 'object' && 'data' in json ? json.data : json;
+        config = await getWidgetConfig(api, storeDomain);
       } catch {
         return;
       }
@@ -3332,8 +3469,19 @@
       root.className = `f1genz-sp-root f1genz-sp-root--${position}`;
       document.body.appendChild(root);
 
+      let intervalId = null;
+      const stopInterval = () => {
+        if (intervalId !== null) {
+          window.clearInterval(intervalId);
+          intervalId = null;
+        }
+      };
+
       const show = () => {
-        if (state.dismissed || state.shown >= maxPerSession) return;
+        if (state.dismissed || state.shown >= maxPerSession) {
+          stopInterval();
+          return;
+        }
         const item = items[state.shown % items.length];
         const card = document.createElement('div');
         card.className = 'f1genz-sp-popup';
@@ -3346,6 +3494,7 @@
           <div class="f1genz-sp-time">${esc(timeAgo(item.created_at))}</div>`;
         card.querySelector('.f1genz-sp-close').addEventListener('click', () => {
           state.dismissed = true;
+          stopInterval();
           try {
             sessionStorage.setItem(KEY, JSON.stringify(state));
           } catch {}
@@ -3354,6 +3503,7 @@
         root.appendChild(card);
         requestAnimationFrame(() => card.classList.add('f1genz-sp-popup--visible'));
         state.shown += 1;
+        if (state.shown >= maxPerSession) stopInterval();
         try {
           sessionStorage.setItem(KEY, JSON.stringify(state));
         } catch {}
@@ -3364,7 +3514,7 @@
       };
 
       window.setTimeout(show, 2000);
-      window.setInterval(show, intervalMs);
+      intervalId = window.setInterval(show, intervalMs);
     };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootPopup, { once: true });

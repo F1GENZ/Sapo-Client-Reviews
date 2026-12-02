@@ -938,7 +938,6 @@ export class ReviewService {
         sourceRawJson: existing.sourceRawJson,
       });
 
-      await this.syncPublicSummary(storeDomain, token, productId);
       if (normalizedReply) {
         await this.emitOutbound(storeDomain, 'review.replied', { productId, reviewId });
       }

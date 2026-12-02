@@ -87,10 +87,7 @@ export const buildAppEnv = (raw: WorkerEnv): AppEnv => {
     ),
     SAPO_API_MAX_CONCURRENT: Number(raw.SAPO_API_MAX_CONCURRENT ?? 2),
 
-    R2_WORKER_URL: String(raw.R2_WORKER_URL ?? 'https://f1genz-sapo-reviews-media.icy-wind-c674.workers.dev').replace(
-      /\/+$/,
-      '',
-    ),
+    R2_WORKER_URL: String(raw.R2_WORKER_URL ?? '').replace(/\/+$/, ''),
     R2_UPLOAD_SECRET: String(raw.R2_UPLOAD_SECRET ?? ''),
     R2_PUBLIC_DOMAIN: String(raw.R2_PUBLIC_DOMAIN ?? 'images-sapo.f1genz.dev'),
 

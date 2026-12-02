@@ -187,7 +187,8 @@ const OpsPage = () => {
     queryKey,
     queryFn: fetchOpsHealth,
     enabled: !!storeDomain,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
   });
 
   const invalidate = async () => {

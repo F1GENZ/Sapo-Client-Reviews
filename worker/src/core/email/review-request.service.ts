@@ -193,6 +193,7 @@ export class ReviewRequestService {
           updatedAt: now,
         },
       });
+      return;
     } catch (error) {
       // Unique(shopId, orderId) means this was a webhook re-delivery, not a real failure.
       this.logger.debug?.(`Review request already queued for order ${detected.orderId}: ${firstMessageLine(error)}`);

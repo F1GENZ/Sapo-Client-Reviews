@@ -88,7 +88,6 @@
     "APP_SESSION_COOKIE_NAME": "f1genz_review_sapo_session",
     "APP_SESSION_TTL_SECONDS": "43200",
     "SESSION_HANDOFF_TTL_SECONDS": "120",
-    "R2_WORKER_URL": "https://f1genz-sapo-reviews-media.icy-wind-c674.workers.dev",
     "R2_PUBLIC_DOMAIN": "images-sapo.f1genz.dev",
     "AUTH_RATE_LIMIT_WINDOW_SECONDS": "60",
     "AUTH_RATE_LIMIT_MAX": "60",

@@ -446,14 +446,17 @@ export class ReviewDataToolsService {
     let synced = 0;
     let queued = 0;
     for (const productId of productIds) {
-      await this.pending.markDirty(storeDomain, productId).catch(() => null);
       if (synced < INLINE_SUMMARY_SYNC) {
         const outcome = await this.reviewService
           .syncPublicSummaryMetafield(token, storeDomain, productId)
-          .catch(() => ({ synced: 0, queued: 1 }));
+          .catch(async () => {
+            await this.pending.markDirty(storeDomain, productId).catch(() => null);
+            return { synced: 0, queued: 1 };
+          });
         synced += outcome.synced;
         queued += outcome.queued;
       } else {
+        await this.pending.markDirty(storeDomain, productId).catch(() => null);
         queued += 1;
       }
     }
