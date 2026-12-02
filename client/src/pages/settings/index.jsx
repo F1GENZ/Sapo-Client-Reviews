@@ -122,6 +122,8 @@ const defaultReviewRequestSettings = {
     tls: "starttls",
     has_password: false,
   },
+  from_email: "",
+  from_name: "",
   has_api_key: false,
   delay_days: 3,
   discount_code: "",
@@ -2109,19 +2111,31 @@ const SettingsPage = () => {
                     </>
                   )}
                   {(rr.backend === "resend" || rr.backend === "sendgrid") && (
-                    <div>
-                      <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>API key {rr.backend === "resend" ? "Resend" : "SendGrid"}</Text>
-                      <Input.Password
-                        value={rrApiKey}
-                        onChange={(e) => setRrApiKey(e.target.value)}
-                        size="small"
-                        placeholder={rr.has_api_key ? "Đã lưu — nhập để thay đổi" : "Nhập API key"}
-                        autoComplete="new-password"
-                      />
-                      {rr.has_api_key && !rrApiKey && (
-                        <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 11 }}>Đã lưu — nhập để thay đổi.</Text>
-                      )}
-                    </div>
+                    <>
+                      <div>
+                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>API key {rr.backend === "resend" ? "Resend" : "SendGrid"}</Text>
+                        <Input.Password
+                          value={rrApiKey}
+                          onChange={(e) => setRrApiKey(e.target.value)}
+                          size="small"
+                          placeholder={rr.has_api_key ? "Đã lưu — nhập để thay đổi" : "Nhập API key"}
+                          autoComplete="new-password"
+                        />
+                        {rr.has_api_key && !rrApiKey && (
+                          <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 11 }}>Đã lưu — nhập để thay đổi.</Text>
+                        )}
+                      </div>
+                      <Row gutter={12}>
+                        <Col span={12}>
+                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Email người gửi</Text>
+                          <Input value={rr.from_email || ""} onChange={(e) => urs("from_email", e.target.value)} size="small" placeholder="reviews@shop.vn" />
+                        </Col>
+                        <Col span={12}>
+                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Tên người gửi</Text>
+                          <Input value={rr.from_name || ""} onChange={(e) => urs("from_name", e.target.value)} size="small" placeholder="Tên shop" />
+                        </Col>
+                      </Row>
+                    </>
                   )}
                   <Divider style={{ margin: "2px 0" }} />
                   <Row gutter={12}>

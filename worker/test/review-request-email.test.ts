@@ -291,8 +291,10 @@ describe('review-request lifecycle', () => {
     expect(body.to).toEqual(['khach@example.com']);
     expect(body.from).toBe('hi@shop.mysapo.net');
     expect(body.subject).toContain('kaizen-');
-    expect(body.html).toContain('/products/tom-kho?f1genz_review_token=rr1.77001.');
-    expect(body.html).toContain('/products/95252099?f1genz_review_token=rr1.77001.');
+    expect(body.html).toContain('/tom-kho?f1genz_review_token=rr1.77001.');
+    expect(body.html).toContain('/95252099?f1genz_review_token=rr1.77001.');
+    expect(body.html).not.toContain('/products/tom-kho');
+    expect(body.html).not.toContain('/products/95252099');
     expect(body.html).toContain('<strong>REVIEW5</strong>');
     expect(body.text).toContain('- Tôm khô 500g:');
 
@@ -374,6 +376,75 @@ describe('review-request lifecycle', () => {
     expect(outcome.status).toBe('failed');
     expect(outcome.lastError).toBe('email backend not configured');
     expect(outcome.attempts).toBe(1);
+  });
+
+  it('sends via sendgrid and resend with configured from_email and from_name', async () => {
+    const outcome = await withShop(async ({ shopId, storeDomain, prisma, service }) => {
+      await service.updateReviewRequestConfig(storeDomain, {
+        enabled: true,
+        backend: 'sendgrid',
+        api_key: 'sg_live_key',
+        from_email: 'reviews@shop.vn',
+        from_name: 'Shop Demo',
+        delay_days: 0,
+      });
+      await prisma.customerPurchase.create({ data: { shopId, orderId: '77001', purchasedAt: Date.now() } });
+      await service.detectOrderFulfilled(shopId, storeDomain, fulfilledOrder());
+      const calls: Array<{ url: string; body: string }> = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        calls.push({ url: String(input), body: String(init?.body ?? '') });
+        return new Response(null, { status: 202 });
+      });
+      const totals = await service.processDue(new Date(Date.now() + 10_000));
+      vi.restoreAllMocks();
+      return { totals, calls };
+    });
+    expect(outcome.totals.sent).toBe(1);
+    expect(outcome.calls[0].url).toBe('https://api.sendgrid.com/v3/mail/send');
+    const sgBody = JSON.parse(outcome.calls[0].body) as { from: { email: string; name?: string } };
+    expect(sgBody.from).toEqual({ email: 'reviews@shop.vn', name: 'Shop Demo' });
+  });
+
+  it('seals customer email in stored orders/* webhook payloads so retries still enqueue review-request emails without plaintext PII', async () => {
+    const outcome = await withShop(async ({ shopId, storeDomain, prisma, service }) => {
+      await service.updateReviewRequestConfig(storeDomain, {
+        enabled: true,
+        backend: 'resend',
+        api_key: 're_retry_key',
+        from_email: 'hi@shop.mysapo.net',
+        delay_days: 0,
+      });
+      const orderPayload = fulfilledOrder({ id: '88002', email: 'Retry.Buyer@Example.com', customer_name: 'Trần Minh' });
+      const sealed = service.extractSealedOrderContact(orderPayload);
+      const storedOrder = {
+        id: '88002',
+        order_number: 'DH-88002',
+        fulfillment_status: 'fulfilled',
+        line_items: [{ product_id: '95252031' }],
+        email_hash: 'v1:fakehash',
+        phone_hash: null,
+        hash_version: 1,
+        ...sealed,
+      };
+      // Simulate webhook retry running against the stored projection (no plaintext email/customer_name)
+      await service.detectOrderFulfilled(shopId, storeDomain, storedOrder);
+      const row = await prisma.reviewRequestEmail.findFirst({ where: { shopId, orderId: '88002' } });
+      return {
+        storedJson: JSON.stringify(storedOrder),
+        sealed,
+        enqueuedEmail: row?.customerEmail ?? null,
+        enqueuedName: row?.customerName ?? null,
+        status: row?.status ?? null,
+      };
+    });
+    expect(outcome.storedJson).not.toContain('Retry.Buyer@Example.com');
+    expect(outcome.storedJson).not.toContain('retry.buyer@example.com');
+    expect(outcome.storedJson).not.toContain('Trần Minh');
+    expect(outcome.sealed.customer_email_enc?.startsWith('enc:v1:')).toBe(true);
+    expect(outcome.sealed.customer_name_enc?.startsWith('enc:v1:')).toBe(true);
+    expect(outcome.status).toBe('queued');
+    expect(outcome.enqueuedEmail).toBe('retry.buyer@example.com');
+    expect(outcome.enqueuedName).toBe('Trần Minh');
   });
 
   it('purges only terminal rows older than 30 days', async () => {

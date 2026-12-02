@@ -106,6 +106,16 @@ export class ReviewRequestService {
     return `enc:v1:${JSON.stringify(this.encryption.encrypt(plain))}`;
   }
 
+  /** Seals customer email/name for stored webhook order projections so retries never lose contact info or store plaintext PII. */
+  extractSealedOrderContact(payloadOrder: Record<string, unknown>): Record<string, string> {
+    const detected = detectOrder(payloadOrder);
+    if (!detected) return {};
+    const out: Record<string, string> = {};
+    if (detected.email) out.customer_email_enc = this.seal(detected.email);
+    if (detected.customerName) out.customer_name_enc = this.seal(detected.customerName);
+    return out;
+  }
+
   /** Opens the AES-GCM stored form; plaintext is accepted only for rows written before encryption was available. */
   private openSecret(stored: string): string {
     if (!stored) return '';
@@ -147,6 +157,13 @@ export class ReviewRequestService {
   async detectOrderFulfilled(shopId: string, storeDomain: string, payloadOrder: Record<string, unknown>): Promise<void> {
     const detected = detectOrder(payloadOrder);
     if (!detected) return;
+    const source = isRecord(payloadOrder.order) ? payloadOrder.order : payloadOrder;
+    if (!detected.email && typeof source.customer_email_enc === 'string' && source.customer_email_enc) {
+      detected.email = this.openSecret(source.customer_email_enc).trim().toLowerCase();
+    }
+    if (!detected.customerName && typeof source.customer_name_enc === 'string' && source.customer_name_enc) {
+      detected.customerName = this.openSecret(source.customer_name_enc).trim();
+    }
     if (!Object.hasOwn(FULFILLED_STATUSES, detected.fulfillmentStatus) || detected.terminated) {
       if (detected.terminated) {
         await this.prisma.reviewRequestEmail.updateMany({
@@ -254,7 +271,8 @@ export class ReviewRequestService {
     const origin = `https://${domain}`;
     const items = (await this.productInfos(row.shopId, productIds)).map((info) => {
       const token = signer.sign(row.shopId, row.orderId, info.productId);
-      const path = info.handle ? `/products/${info.handle}` : `/products/${info.productId}`;
+      const cleanHandle = info.handle.replace(/^\/+/, '');
+      const path = cleanHandle ? `/${cleanHandle}` : `/${info.productId}`;
       const link = `${origin}${path}?f1genz_review_token=${encodeURIComponent(token)}&f1genz_write=1`;
       return { ...info, link };
     });

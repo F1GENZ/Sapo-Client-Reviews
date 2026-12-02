@@ -370,6 +370,14 @@
     return !!(config && config.requirePurchaseToReview);
   }
 
+  function getUrlReviewToken() {
+    try {
+      return String(new URLSearchParams(window.location.search).get('f1genz_review_token') || '').trim();
+    } catch {
+      return '';
+    }
+  }
+
   function isValidEmail(value) {
     return /^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(String(value || '').trim());
   }
@@ -1267,7 +1275,12 @@
       }
     }
 
+    get reviewToken() {
+      return getUrlReviewToken();
+    }
+
     canOpenReviewForm() {
+      if (this.reviewToken) return true;
       if (this.shouldRequireLogin) return false;
       if (!requiresPurchaseIdentity(this.config)) return true;
       const eligibility = this.state.purchaseEligibility || {};
@@ -1275,20 +1288,22 @@
     }
 
     renderWriteAction() {
-      if (this.shouldRequireLogin) {
-        return `<a class="f1genz-sapo-review-btn--write f1genz-sapo-review-btn--login" href="${ACCOUNT_LOGIN_URL}" title="Đăng nhập tại /account">Đăng nhập để đánh giá</a>`;
-      }
+      if (!this.reviewToken) {
+        if (this.shouldRequireLogin) {
+          return `<a class="f1genz-sapo-review-btn--write f1genz-sapo-review-btn--login" href="${ACCOUNT_LOGIN_URL}" title="Đăng nhập tại /account">Đăng nhập để đánh giá</a>`;
+        }
 
-      if (requiresPurchaseIdentity(this.config)) {
-        if (!this.hasCustomerIdentity) {
-          return '<div class="f1genz-sapo-review-purchase-note">Kh\u00f4ng l\u1ea5y \u0111\u01b0\u1ee3c Email/S\u0110T t\u1eeb t\u00e0i kho\u1ea3n. Vui l\u00f2ng c\u1eadp nh\u1eadt th\u00f4ng tin t\u00e0i kho\u1ea3n tr\u01b0\u1edbc khi \u0111\u00e1nh gi\u00e1.</div>';
-        }
-        const eligibility = this.state.purchaseEligibility || {};
-        if (eligibility.loading || !eligibility.checked) {
-          return '<div class="f1genz-sapo-review-purchase-note">Đang xác minh mua hàng…</div>';
-        }
-        if (!eligibility.eligible) {
-          return '<div class="f1genz-sapo-review-purchase-note">Chỉ khách đã mua sản phẩm này mới có thể đánh giá.</div>';
+        if (requiresPurchaseIdentity(this.config)) {
+          if (!this.hasCustomerIdentity) {
+            return '<div class="f1genz-sapo-review-purchase-note">Kh\u00f4ng l\u1ea5y \u0111\u01b0\u1ee3c Email/S\u0110T t\u1eeb t\u00e0i kho\u1ea3n. Vui l\u00f2ng c\u1eadp nh\u1eadt th\u00f4ng tin t\u00e0i kho\u1ea3n tr\u01b0\u1edbc khi \u0111\u00e1nh gi\u00e1.</div>';
+          }
+          const eligibility = this.state.purchaseEligibility || {};
+          if (eligibility.loading || !eligibility.checked) {
+            return '<div class="f1genz-sapo-review-purchase-note">Đang xác minh mua hàng…</div>';
+          }
+          if (!eligibility.eligible) {
+            return '<div class="f1genz-sapo-review-purchase-note">Chỉ khách đã mua sản phẩm này mới có thể đánh giá.</div>';
+          }
         }
       }
 
@@ -1441,13 +1456,15 @@
 
       const action = actionNode.getAttribute('data-action');
       if (action === 'open-form') {
-        if (this.shouldRequireLogin) {
-          window.location.href = ACCOUNT_LOGIN_URL;
-          return;
-        }
-        if (requiresPurchaseIdentity(this.config) && !this.canOpenReviewForm()) {
-          this.refreshPurchaseEligibility({ force: true });
-          return;
+        if (!this.reviewToken) {
+          if (this.shouldRequireLogin) {
+            window.location.href = ACCOUNT_LOGIN_URL;
+            return;
+          }
+          if (requiresPurchaseIdentity(this.config) && !this.canOpenReviewForm()) {
+            this.refreshPurchaseEligibility({ force: true });
+            return;
+          }
         }
         this.openForm();
         return;
@@ -1616,13 +1633,15 @@
       } catch {
         this.config = normalizeWidgetConfig(this.config);
       }
-      if (this.shouldRequireLogin) {
-        window.location.href = ACCOUNT_LOGIN_URL;
-        return;
-      }
-      if (requiresPurchaseIdentity(this.config)) {
-        const eligible = await this.refreshPurchaseEligibility({ force: true });
-        if (!eligible) return;
+      if (!this.reviewToken) {
+        if (this.shouldRequireLogin) {
+          window.location.href = ACCOUNT_LOGIN_URL;
+          return;
+        }
+        if (requiresPurchaseIdentity(this.config)) {
+          const eligible = await this.refreshPurchaseEligibility({ force: true });
+          if (!eligible) return;
+        }
       }
       this.state.reviewDetailKey = '';
       this.state.formOpen = true;
@@ -1679,11 +1698,12 @@
       const verificationEmail = email || purchaseIdentity.email;
       const verificationPhone = phone || purchaseIdentity.phone;
 
-      if (this.shouldRequireLogin) {
+      const reviewToken = this.reviewToken;
+      if (!reviewToken && this.shouldRequireLogin) {
         window.location.href = ACCOUNT_LOGIN_URL;
         return;
       }
-      if (requiresPurchaseIdentity(this.config) && !this.canOpenReviewForm()) {
+      if (!reviewToken && requiresPurchaseIdentity(this.config) && !this.canOpenReviewForm()) {
         const eligible = await this.refreshPurchaseEligibility({ force: true });
         if (!eligible) {
           this.state.formError = 'Chỉ khách đã mua sản phẩm này mới có thể đánh giá.';
@@ -1760,7 +1780,7 @@
         return;
       }
 
-      if (requiresPurchaseIdentity(this.config) && !verificationEmail && !verificationPhone) {
+      if (!reviewToken && requiresPurchaseIdentity(this.config) && !verificationEmail && !verificationPhone) {
         this.state.formError = 'Vui l\u00f2ng nh\u1eadp Email ho\u1eb7c S\u1ed1 \u0111i\u1ec7n tho\u1ea1i \u0111\u1ec3 x\u00e1c minh mua h\u00e0ng';
         this.renderModalRegion();
         return;
@@ -1787,6 +1807,7 @@
             )
           : [];
         const payload = { rating: this.state.formRating, author };
+        if (reviewToken) payload.review_token = reviewToken;
         if (this.config.formTitleMode !== 'hidden' && title) payload.title = title;
         if (formContentMode !== 'hidden' && content) payload.content = content;
         if (formEmailMode !== 'hidden' && email) payload.email = email;
@@ -1964,7 +1985,7 @@
               ${formEmailMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-email">Email${formEmailMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-email" name="email" autocomplete="email" spellcheck="false" maxlength="200" type="email" placeholder="email@gmail.com" value="${escapeHTML(draft.email)}"></div>` : ''}
             </div>
             ${formPhoneMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-phone">Số điện thoại${formPhoneMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-phone" name="phone" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="0987123456" value="${escapeHTML(draft.phone)}"></div>` : ''}
-            ${requiresPurchaseIdentity(this.config) ? `<div class="f1genz-sapo-review-form-hint">Ch\u1ec9 kh\u00e1ch \u0111\u00e3 mua s\u1ea3n ph\u1ea9m m\u1edbi c\u00f3 th\u1ec3 g\u1eedi \u0111\u00e1nh gi\u00e1. App s\u1ebd x\u00e1c minh b\u1eb1ng Email ho\u1eb7c S\u1ed1 \u0111i\u1ec7n tho\u1ea1i.</div>` : ''}
+            ${requiresPurchaseIdentity(this.config) && !this.reviewToken ? `<div class="f1genz-sapo-review-form-hint">Ch\u1ec9 kh\u00e1ch \u0111\u00e3 mua s\u1ea3n ph\u1ea9m m\u1edbi c\u00f3 th\u1ec3 g\u1eedi \u0111\u00e1nh gi\u00e1. App s\u1ebd x\u00e1c minh b\u1eb1ng Email ho\u1eb7c S\u1ed1 \u0111i\u1ec7n tho\u1ea1i.</div>` : ''}
             ${this.config.allowVideo ? `<div class="f1genz-sapo-review-form-group f1genz-sapo-review-video-link"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-video-url">Link YouTube/Vimeo</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-video-url" name="videoUrl" inputmode="url" spellcheck="false" maxlength="2000" placeholder="https://youtube.com/watch?v=... hoặc https://vimeo.com/..." value="${escapeHTML(draft.videoUrl)}"><div class="f1genz-sapo-review-form-hint">Dán link HTTPS nếu không upload video file.</div></div>` : ''}
             ${(this.config.allowImage || this.config.allowVideo) ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-media">Đính kèm ${this.config.allowImage && this.config.allowVideo ? 'Ảnh/Video' : this.config.allowImage ? 'Ảnh' : 'Video'}</label><div class="f1genz-sapo-review-form-hint">Tối đa 5 tệp. Ảnh tối đa 5MB (tự nén khi cần), video tối đa 2MB.</div><div class="f1genz-sapo-review-file-wrap"><input id="f1genz-sapo-review-input-media" class="f1genz-sapo-review-file-input" type="file" multiple accept="${accept.join(',')}" hidden tabindex="-1" aria-hidden="true" style="display:none!important;position:absolute;width:0;height:0;opacity:0;pointer-events:none"><label for="f1genz-sapo-review-input-media" class="f1genz-sapo-review-btn--outline f1genz-sapo-review-file-trigger">Chọn tệp…</label><span class="f1genz-sapo-review-file-note">${this.state.formFiles.length ? `${this.state.formFiles.length} tệp đã chọn` : 'Chưa chọn tệp nào'}</span></div>
               ${this.state.formFiles.length ? `<div class="f1genz-sapo-review-file-preview">
@@ -3246,39 +3267,22 @@
       return window.location.hostname;
     };
 
-    // Review-request token: product URL ?f1genz_review_token=..&f1genz_write=1 opens the write form and
-    // the submit carries the token as proof of purchase.
-    const reviewToken = new URLSearchParams(window.location.search).get('f1genz_review_token') || '';
-    if (reviewToken) {
-      const nativeFetch = window.fetch.bind(window);
-      window.fetch = (input, init) => {
-        try {
-          const url = typeof input === 'string' ? input : input && input.url;
-          const method = String((init && init.method) || 'GET').toUpperCase();
-          if (method === 'POST' && /\/api\/public\/reviews\/[^/?]+(\?|$)/.test(String(url)) && init && init.body) {
-            const parsed = JSON.parse(String(init.body));
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.review_token === undefined) {
-              parsed.review_token = reviewToken;
-              init = { ...init, body: JSON.stringify(parsed) };
-            }
-          }
-        } catch {}
-        return nativeFetch(input, init);
-      };
-      if (new URLSearchParams(window.location.search).get('f1genz_write') === '1') {
-        let tries = 0;
-        const openTimer = window.setInterval(() => {
-          tries += 1;
-          const widget = document.querySelector('f1genz-reviews, f1genz-reviews-panel');
-          const trigger = widget && widget.querySelector('[data-action="open-form"]');
-          if (trigger) {
-            trigger.click();
-            window.clearInterval(openTimer);
-          } else if (tries > 40) {
-            window.clearInterval(openTimer);
-          }
-        }, 500);
-      }
+    // Review-request token: product URL ?f1genz_review_token=..&f1genz_write=1 opens the write form;
+    // F1GReviewsElement attaches review_token directly on submit.
+    const reviewToken = getUrlReviewToken();
+    if (reviewToken && new URLSearchParams(window.location.search).get('f1genz_write') === '1') {
+      let tries = 0;
+      const openTimer = window.setInterval(() => {
+        tries += 1;
+        const widget = document.querySelector('f1genz-reviews, f1genz-reviews-panel');
+        const trigger = widget && widget.querySelector('[data-action="open-form"]');
+        if (trigger) {
+          trigger.click();
+          window.clearInterval(openTimer);
+        } else if (tries > 40) {
+          window.clearInterval(openTimer);
+        }
+      }, 500);
     }
 
     const bootPopup = async () => {

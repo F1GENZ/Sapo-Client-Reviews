@@ -56,7 +56,7 @@ const smtpSender = (config: ReviewRequestConfig, openSecret: SecretOpener): Emai
 const resendSender = (config: ReviewRequestConfig, openSecret: SecretOpener, fetcher: typeof fetch): EmailSender | null => {
   if (!config.api_key || !config.from_email) return null;
   const apiKey = openSecret(config.api_key);
-  const from = config.from_email;
+  const from = config.from_name ? `${config.from_name} <${config.from_email}>` : config.from_email;
   return {
     send: async (msg) => {
       const response = await fetcher('https://api.resend.com/emails', {
@@ -72,7 +72,7 @@ const resendSender = (config: ReviewRequestConfig, openSecret: SecretOpener, fet
 const sendgridSender = (config: ReviewRequestConfig, openSecret: SecretOpener, fetcher: typeof fetch): EmailSender | null => {
   if (!config.api_key || !config.from_email) return null;
   const apiKey = openSecret(config.api_key);
-  const from = config.from_email;
+  const from = config.from_name ? { email: config.from_email, name: config.from_name } : { email: config.from_email };
   return {
     send: async (msg) => {
       const response = await fetcher('https://api.sendgrid.com/v3/mail/send', {
@@ -80,7 +80,7 @@ const sendgridSender = (config: ReviewRequestConfig, openSecret: SecretOpener, f
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           personalizations: [{ to: msg.to.map((email) => ({ email })) }],
-          from: { email: from },
+          from,
           subject: msg.subject,
           content: [
             { type: 'text/plain', value: msg.text },

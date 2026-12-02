@@ -8,7 +8,7 @@
     "build": "vite build",
     "budget": "node scripts/check-performance-budget.js",
     "preview": "vite preview",
-    "test:unit": "node --test tests/auth-storage.contract.test.mjs",
+    "test:unit": "node --test tests/auth-storage.contract.test.mjs tests/storefront-and-settings.contract.test.mjs",
     "test:e2e": "node e2e/run.cjs"
   },
   "dependencies": {

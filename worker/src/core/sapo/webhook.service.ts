@@ -222,7 +222,10 @@ export class WebhookService {
       lifecycleGeneration,
     });
     const storedPayload = normalizedTopic.startsWith('orders/')
-      ? this.purchases.toStoredOrder(payload)
+      ? ({
+          ...this.purchases.toStoredOrder(payload),
+          ...(this.reviewRequests ? this.reviewRequests.extractSealedOrderContact(payload) : {}),
+        } as Prisma.InputJsonObject)
       : (payload as Prisma.InputJsonObject);
 
     let event: { id: string } | null = null;
