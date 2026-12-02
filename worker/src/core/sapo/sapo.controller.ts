@@ -288,7 +288,8 @@ export class SapoController {
     }
     const sessionToken = this.sessions.getSessionTokenFromRequest(req);
     if (!sessionToken) throw new UnauthorizedException('Missing auth session');
-    this.sessions.verifySessionToken(sessionToken);
+    const payload = this.sessions.verifySessionToken(sessionToken);
+    await this.sessions.revokeSessionToken(sessionToken, payload);
     this.sessions.clearSessionCookie(res);
     res.json({ ok: true });
   }

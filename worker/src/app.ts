@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Hono, type Context } from 'hono';
-import { BadRequestException, HttpException, NotFoundException, Reflector, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, HttpException, NotFoundException, PayloadTooLargeException, Reflector, UnauthorizedException } from '@nestjs/common';
 import { AiController } from './core/ai/ai.controller';
 import { AiService } from './core/ai/ai.service';
 import { CatalogProductStoreService } from './core/catalog/catalog-product-store.service';
@@ -55,7 +55,7 @@ import type { PrismaService } from './core/database/prisma.service';
 import type { RedisService } from './core/redis/redis.service';
 import type { PrismaSqliteService } from './db/prisma-sqlite';
 import type { SqliteRedisService } from './db/sqlite-redis';
-import { bumpStoreEdgeCache, normalizePublicStoreDomain } from './edge-cache';
+import { bumpStoreEdgeCache, isValidSapoMediaKey, normalizePublicStoreDomain } from './edge-cache';
 import { buildAppEnv, type WorkerEnv } from './env';
 import { WorkerMediaService } from './media/worker-media.service';
 
@@ -128,9 +128,54 @@ const safeTokenEqual = (a: string, b: string): boolean => {
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 };
 
-const buildExpressAdapters = async (
+const parseBodyLimitBytes = (raw: string | undefined, fallback: number): number => {
+  const text = String(raw ?? '').trim().toLowerCase();
+  const match = /^(\d+(?:\.\d+)?)\s*(b|kb|mb)?$/.exec(text);
+  if (!match) return fallback;
+  const num = Number(match[1]);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  const unit = match[2] ?? 'b';
+  const mult = unit === 'mb' ? 1024 * 1024 : unit === 'kb' ? 1024 : 1;
+  return Math.floor(num * mult);
+};
+
+const readBoundedBody = async (request: Request, maxBytes: number): Promise<Buffer> => {
+  const declaredLength = Number(request.headers.get('content-length') ?? '');
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    throw new PayloadTooLargeException('Request body exceeds allowed limit');
+  }
+  const cloned = request.clone();
+  if (!cloned.body) {
+    const ab = await cloned.arrayBuffer();
+    if (ab.byteLength > maxBytes) {
+      throw new PayloadTooLargeException('Request body exceeds allowed limit');
+    }
+    return Buffer.from(ab);
+  }
+  const reader = cloned.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new PayloadTooLargeException('Request body exceeds allowed limit');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+};
+
+const buildExpressAdaptersWithLimit = async (
   c: Context,
-  options: { parseBody?: boolean; keepRawBody?: boolean } = {},
+  options: { parseBody?: boolean; keepRawBody?: boolean; maxBodyBytes?: number } = {},
 ): Promise<{ req: ExpressReqLike; res: ExpressResLike }> => {
   const url = new URL(c.req.url);
   const headersObj: Record<string, string> = {};
@@ -170,8 +215,8 @@ const buildExpressAdapters = async (
   let body: unknown = {};
   let rawBody: Buffer | undefined;
   if (options.parseBody && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
-    const ab = await c.req.raw.clone().arrayBuffer();
-    rawBody = Buffer.from(ab);
+    const limit = options.maxBodyBytes ?? 1024 * 1024;
+    rawBody = await readBoundedBody(c.req.raw, limit);
     if (rawBody.length > 0) {
       const ct = headersObj['content-type'] ?? '';
       if (ct.includes('application/json') || ct === '') {
@@ -279,6 +324,12 @@ export const createApp = (
   workerEnv: WorkerEnv,
 ): { app: Hono; container: AppContainer } => {
   const env = buildAppEnv(workerEnv);
+  const defaultBodyLimitBytes = parseBodyLimitBytes(env.REQUEST_BODY_LIMIT, 1024 * 1024);
+  const webhookBodyLimitBytes = parseBodyLimitBytes(env.WEBHOOK_BODY_LIMIT, 256 * 1024);
+  const buildExpressAdapters = (
+    c: Context,
+    options: { parseBody?: boolean; keepRawBody?: boolean; maxBodyBytes?: number } = {},
+  ) => buildExpressAdaptersWithLimit(c, { maxBodyBytes: defaultBodyLimitBytes, ...options });
   const prismaAsService = prisma as unknown as PrismaService;
   const redisAsService = redis as unknown as RedisService;
 
@@ -453,11 +504,12 @@ export const createApp = (
   app.use('*', async (c, next) => {
     const origin = c.req.header('origin');
     const isPublic = c.req.path.startsWith('/api/public/') || c.req.path.startsWith('/storefront/');
-    const allowedOrigin = isPublic
-      ? origin || '*'
-      : origin && (env.CORS_ALLOWED_ORIGINS.includes(origin) || origin === env.FRONTEND_URL)
-        ? origin
-        : null;
+    const isPublicCacheableRead = isPublic && (c.req.method === 'GET' || c.req.method === 'HEAD');
+    const isTrustedOrigin = Boolean(
+      origin && (env.CORS_ALLOWED_ORIGINS.includes(origin) || origin === env.FRONTEND_URL),
+    );
+    const reflectTrusted = isTrustedOrigin && !isPublicCacheableRead;
+    const allowedOrigin = reflectTrusted ? origin! : isPublic ? '*' : null;
 
     if (c.req.method === 'OPTIONS') {
       const headers = new Headers({
@@ -468,8 +520,10 @@ export const createApp = (
       });
       if (allowedOrigin) {
         headers.set('Access-Control-Allow-Origin', allowedOrigin);
-        if (allowedOrigin !== '*') headers.set('Access-Control-Allow-Credentials', 'true');
-        headers.set('Vary', 'Origin');
+        if (reflectTrusted) {
+          headers.set('Access-Control-Allow-Credentials', 'true');
+          headers.set('Vary', 'Origin');
+        }
       }
       return new Response(null, { status: 204, headers });
     }
@@ -479,8 +533,10 @@ export const createApp = (
     c.res.headers.set('X-Content-Type-Options', 'nosniff');
     if (allowedOrigin) {
       c.res.headers.set('Access-Control-Allow-Origin', allowedOrigin);
-      if (allowedOrigin !== '*') c.res.headers.set('Access-Control-Allow-Credentials', 'true');
-      c.res.headers.set('Vary', 'Origin');
+      if (reflectTrusted) {
+        c.res.headers.set('Access-Control-Allow-Credentials', 'true');
+        c.res.headers.set('Vary', 'Origin');
+      }
     }
   });
 
@@ -494,9 +550,10 @@ export const createApp = (
           : response;
       return c.json(body, status as 400);
     }
+    console.error('[unhandled]', c.req.method, c.req.path, err instanceof Error ? err.message : String(err));
     return c.json(
       {
-        message: err instanceof Error ? err.message : 'Internal server error',
+        message: 'Internal server error',
         error: 'Internal Server Error',
         statusCode: 500,
       },
@@ -637,12 +694,12 @@ export const createApp = (
     return finalizeResponse(res, undefined);
   });
   app.post('/api/oauth/install/webhooks', async (c) => {
-    const { req, res } = await buildExpressAdapters(c, { parseBody: true, keepRawBody: true });
+    const { req, res } = await buildExpressAdapters(c, { parseBody: true, keepRawBody: true, maxBodyBytes: webhookBodyLimitBytes });
     const out = await sapoController.webhookPost(req as never, req.body, req.query, req.headers);
     return finalizeResponse(res, out);
   });
   app.post('/api/webhooks/sapo', async (c) => {
-    const { req, res } = await buildExpressAdapters(c, { parseBody: true, keepRawBody: true });
+    const { req, res } = await buildExpressAdapters(c, { parseBody: true, keepRawBody: true, maxBodyBytes: webhookBodyLimitBytes });
     const out = await sapoController.webhookPost(req as never, req.body, req.query, req.headers);
     return finalizeResponse(res, out);
   });
@@ -820,6 +877,11 @@ export const createApp = (
   app.post('/api/public/media/upload', async (c) => {
     const { req, res } = await buildExpressAdapters(c);
     await requirePublicMediaAuth(req, res);
+    const maxUploadBytes = 10 * 1024 * 1024;
+    const declaredLength = Number(c.req.raw.headers.get('content-length') ?? '');
+    if (Number.isFinite(declaredLength) && declaredLength > maxUploadBytes) {
+      throw new PayloadTooLargeException('Upload body exceeds allowed limit');
+    }
     const formData = await c.req.raw.formData();
     const fileEntry = formData.get('file');
     if (!fileEntry || typeof fileEntry === 'string') {
@@ -840,6 +902,31 @@ export const createApp = (
     );
     return finalizeResponse(res, out, 200);
   });
+
+  const handleDeleteMediaFile = async (c: Context, prefix: string): Promise<Response> => {
+    const { req, res } = await buildExpressAdapters(c);
+    const pathname = new URL(c.req.url).pathname;
+    let rawKey: string;
+    try {
+      rawKey = decodeURIComponent(pathname.slice(prefix.length));
+    } catch {
+      throw new NotFoundException('Media not found');
+    }
+    const cleanKey = rawKey.replace(/^\/+/, '');
+    if (!isValidSapoMediaKey(cleanKey)) {
+      throw new NotFoundException('Media not found');
+    }
+    await requireShopAuth(req, res);
+    const keyStoreDomain = cleanKey.split('/')[1] || '';
+    if (!req.storeDomain || req.storeDomain !== keyStoreDomain) {
+      throw new UnauthorizedException('Missing or invalid auth');
+    }
+    await mediaService.deleteMediaObject(cleanKey);
+    return finalizeResponse(res, { ok: true, deleted: true, key: cleanKey }, 200);
+  };
+  app.delete('/api/public/media/file/*', (c) => handleDeleteMediaFile(c, '/api/public/media/file/'));
+  app.delete('/api/media/file/*', (c) => handleDeleteMediaFile(c, '/api/media/file/'));
+  app.delete('/media/*', (c) => handleDeleteMediaFile(c, '/media/'));
 
   // Admin Review Routes (mounted on both /api/admin/reviews and /api/reviews, plus settings on /api/settings)
   for (const base of ['/api/admin/reviews', '/api/reviews']) {

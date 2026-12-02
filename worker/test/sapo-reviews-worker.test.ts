@@ -304,7 +304,8 @@ describe('f1genz-sapo-reviews-api Cloudflare Worker (StoreDO SQLite + Edge Cache
       headers: { Origin: 'https://f1genz-purity.mysapo.net' },
     });
     expect(preflightPublic.status).toBe(204);
-    expect(preflightPublic.headers.get('Access-Control-Allow-Origin')).toBe('https://f1genz-purity.mysapo.net');
+    expect(preflightPublic.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(preflightPublic.headers.get('Access-Control-Allow-Credentials')).toBeNull();
     expect(preflightPublic.headers.get('Access-Control-Allow-Headers')).toContain('X-Shop-Domain');
 
     const preflightAdminEvil = await SELF.fetch('https://api-sapo-reviews.f1genz.dev/api/reviews', {

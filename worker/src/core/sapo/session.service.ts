@@ -12,6 +12,7 @@ export type AppSessionPayload = {
   storeDomain: string;
   gen: number;
   type: 'sapo_app_session';
+  jti?: string;
   iat: number;
   exp: number;
 };
@@ -60,12 +61,22 @@ const isSameSiteDeployment = (frontendUrl: string, apiBaseUrl: string): boolean 
 @Injectable()
 export class SessionService {
   private readonly sessionSecret: string;
+  private revokedLoaded = false;
+  private readonly revokedTokens = new Map<string, number>();
 
   constructor(
     @Inject(APP_ENV) private readonly env: AppEnv,
     private readonly redis: RedisService,
   ) {
     this.sessionSecret = assertUsableSecret('APP_SESSION_SECRET', env.APP_SESSION_SECRET, { minBytes: 32 });
+  }
+
+  private revocationId(sessionToken: string, payload: AppSessionPayload): string {
+    return typeof payload.jti === 'string' && payload.jti ? payload.jti : hash(sessionToken);
+  }
+
+  private revocationKey(id: string): string {
+    return `revoked-jti:${id}`;
   }
 
   private handoffKey(code: string): string {
@@ -91,6 +102,7 @@ export class SessionService {
       storeDomain,
       type: 'sapo_app_session',
       gen: lifecycleGeneration,
+      jti: randomBytes(16).toString('hex'),
       iat: now,
       exp: now + this.env.APP_SESSION_TTL_SECONDS,
     } satisfies AppSessionPayload);
@@ -117,6 +129,39 @@ export class SessionService {
     }
     if (!Number.isInteger(payload.gen)) throw new UnauthorizedException('Invalid auth session');
     return payload;
+  }
+
+  async revokeSessionToken(sessionToken: string, verifiedPayload?: AppSessionPayload): Promise<void> {
+    const payload = verifiedPayload ?? this.verifySessionToken(sessionToken);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const ttlSeconds = Math.max(1, payload.exp - nowSec);
+    const id = this.revocationId(sessionToken, payload);
+    this.revokedTokens.set(id, payload.exp * 1000);
+    await this.redis.set(this.revocationKey(id), String(payload.exp), ttlSeconds);
+  }
+
+  async isSessionTokenRevoked(sessionToken: string, payload: AppSessionPayload): Promise<boolean> {
+    if (!this.revokedLoaded) {
+      const keys = await this.redis.scanKeys('revoked-jti:*');
+      const nowMs = Date.now();
+      for (const key of keys) {
+        const id = key.slice('revoked-jti:'.length);
+        const rawExp = await this.redis.get<string>(key);
+        const expSec = Number(rawExp);
+        if (id && Number.isFinite(expSec) && expSec * 1000 > nowMs) {
+          this.revokedTokens.set(id, expSec * 1000);
+        }
+      }
+      this.revokedLoaded = true;
+    }
+    const id = this.revocationId(sessionToken, payload);
+    const expiresAtMs = this.revokedTokens.get(id);
+    if (expiresAtMs === undefined) return false;
+    if (expiresAtMs <= Date.now()) {
+      this.revokedTokens.delete(id);
+      return false;
+    }
+    return true;
   }
 
   async createHandoff(storeDomain: string, redirectTo?: string): Promise<{

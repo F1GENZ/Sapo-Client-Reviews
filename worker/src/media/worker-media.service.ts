@@ -28,6 +28,14 @@ export class WorkerMediaService extends MediaService {
     if (this.evictedKeys.length === 0) return [];
     return this.evictedKeys.splice(0, this.evictedKeys.length);
   }
+
+  async deleteMediaObject(cleanKey: string): Promise<void> {
+    if (this.r2Bucket) {
+      await this.r2Bucket.delete(cleanKey).catch(() => undefined);
+    }
+    await evictSapoMediaEdgeCache([cleanKey]);
+    this.evictedKeys.push(cleanKey);
+  }
   override get storageConfigured(): boolean {
     if (this.r2Bucket && this.workerEnv.R2_PUBLIC_DOMAIN) return true;
     return super.storageConfigured;
