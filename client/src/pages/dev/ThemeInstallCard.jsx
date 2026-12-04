@@ -163,7 +163,7 @@ const ThemeInstallCard = () => {
         <Text strong>Cài tự động vào theme</Text>
       </Flex>
       <Paragraph type="secondary" style={{ marginBottom: 12 }}>
-        Tự gắn loader, khối đánh giá và badge số sao (ngay sau khối giá), ẩn badge đánh giá cũ của Sapo. Xem trước từng thay đổi rồi mới ghi; gỡ lại bất cứ lúc nào.
+        Tự gắn loader, khối đánh giá, badge số sao (ngay sau khối giá), JSON-LD cho SEO (có giá và điểm đánh giá, ngay sau khối đánh giá) và dải đánh giá nổi bật (script tự đặt dưới khối đánh giá; bật/tắt tại Cấu hình → Hiển thị), ẩn badge đánh giá cũ của Sapo. Xem trước từng thay đổi rồi mới ghi; gỡ lại bất cứ lúc nào.
       </Paragraph>
 
       {needsScope ? (

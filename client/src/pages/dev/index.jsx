@@ -32,86 +32,6 @@ const buildSnippets = ({ apiUrl, storeDomain }) => ({
   product-id="{{ product.id }}"
   storeDomain="${storeDomain}"
 ></f1genz-rating-badge>`,
-
-  cardBadgeSsr: `{% if product.metafields.f1genz_reviews.rating_count %}
-<f1genz-rating-badge
-  product-id="{{ product.id }}"
-  storeDomain="${storeDomain}"
-  avg-rating="{{ product.metafields.f1genz_reviews.rating_avg }}"
-  review-count="{{ product.metafields.f1genz_reviews.rating_count }}"
-></f1genz-rating-badge>
-{% endif %}`,
-
-  productPanels: `<f1genz-reviews-panel
-  product-id="{{ product.id }}"
-  storeDomain="${storeDomain}"
-  customer-email="{{ customer.email | escape }}"
-  customer-phone="{{ customer.phone | escape }}"
-></f1genz-reviews-panel>
-
-<f1genz-qna-panel
-  product-id="{{ product.id }}"
-  storeDomain="${storeDomain}"
-  customer-email="{{ customer.email | escape }}"
-  customer-phone="{{ customer.phone | escape }}"
-></f1genz-qna-panel>`,
-
-  schemaComponent: `<f1genz-product-schema
-  product-id="{{ product.id }}"
-  storeDomain="${storeDomain}"
-  product-name="{{ product.name | escape }}"
-  brand="{{ product.vendor | escape }}"
-></f1genz-product-schema>`,
-
-  schema: `{% include 'f1genz-product-schema' %}`,
-
-  schemaFile: `{% comment %}
-  F1GENZ Reviews - product JSON-LD with aggregateRating (server-side rendered, no JS).
-  Reads product metafields in namespace f1genz_reviews: rating_count (integer), rating_avg (string "4.6").
-  Renders nothing unless there is at least one approved review: with 0 reviews there is no aggregateRating.
-  Use inside product.bwt with an include tag for f1genz-product-schema.
-  Filters used: escape only.
-{% endcomment %}
-{% if product %}
-  {% assign f1g_count = product.metafields.f1genz_reviews.rating_count %}
-  {% assign f1g_avg = product.metafields.f1genz_reviews.rating_avg %}
-  {% if f1g_count != blank and f1g_count != 0 and f1g_count != '0' and f1g_avg != blank and f1g_avg != 0 and f1g_avg != '0' %}
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org/",
-    "@type": "Product",
-    "@id": "{{ canonical_url | escape }}#product",
-    "name": "{{ product.name | escape }}",
-    "url": "{{ canonical_url | escape }}",
-    {% if product.featured_image.src != blank %}"image": "{{ product.featured_image.src | escape }}",{% endif %}
-    {% if product.vendor != blank %}"brand": { "@type": "Brand", "name": "{{ product.vendor | escape }}" },{% endif %}
-    {% if product.price != blank %}
-    "offers": {
-      "@type": "Offer",
-      "url": "{{ canonical_url | escape }}",
-      "priceCurrency": "VND",
-      "price": "{{ product.price }}",
-      {% if product.available != nil %}"availability": "{% if product.available %}https://schema.org/InStock{% else %}https://schema.org/OutOfStock{% endif %}",{% endif %}
-      "itemCondition": "https://schema.org/NewCondition"
-    },
-    {% endif %}
-    "aggregateRating": {
-      "@type": "AggregateRating",
-      "ratingValue": "{{ f1g_avg }}",
-      "reviewCount": "{{ f1g_count }}",
-      "bestRating": "5",
-      "worstRating": "1"
-    }
-  }
-  </script>
-  {% endif %}
-{% endif %}`,
-
-  slider: `<f1genz-curated-slider
-  product-id="{{ product.id }}"
-  storeDomain="${storeDomain}"
-  count="6"
-></f1genz-curated-slider>`,
 });
 
 const CodeBlock = ({ code }) => {
@@ -201,52 +121,6 @@ const buildManualSteps = (snippets) => [
           <Text code>sapo-product-reviews-badge</Text> thì gỡ hoặc bọc trong <Text code>{`{% comment %}`}</Text> để không hiện hai badge.
         </Paragraph>
         <CodeBlock code={snippets.cardBadge} />
-      </>
-    ),
-  },
-  {
-    key: "schema",
-    label: <Text strong>4. JSON-LD cho SEO (tuỳ chọn)</Text>,
-    children: (
-      <>
-        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          Cài đặt tự động đã thêm luôn bước này. Nếu bạn dán tay: khối <Text strong>Cài vào theme</Text> ở trên đã tạo sẵn
-          file <Text code>snippets/f1genz-product-schema.bwt</Text>, chỉ cần thêm một dòng include vào template sản phẩm, ngay sau dòng include của khối đánh giá.
-          Mỗi sản phẩm chỉ nên có một khối <Text code>aggregateRating</Text>: gỡ khối tương tự có sẵn trong theme.
-          Không dán thì script storefront tự dựng JSON-LD trên trình duyệt (crawler ít tin cậy hơn server-side).
-        </Paragraph>
-        <CodeBlock code={snippets.schema} />
-      </>
-    ),
-  },
-  {
-    key: "slider",
-    label: <Text strong>5. Slider đánh giá nổi bật (tự động)</Text>,
-    children: (
-      <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-        Không cần dán gì: script storefront tự gắn dải đánh giá ngay dưới khối đánh giá trên trang sản phẩm.
-        Bật/tắt và chọn 5-15 đánh giá tại <Text strong>Cấu hình → Hiển thị</Text>.
-        Chỉ dán tay <Text code>{"<f1genz-curated-slider>"}</Text> khi muốn đặt dải ở vị trí khác (trang chủ, bộ sưu tập); script sẽ không tự thêm nữa.
-      </Paragraph>
-    ),
-  },
-  {
-    key: "advanced",
-    label: <Text strong>6. Tuỳ chọn nâng cao</Text>,
-    children: (
-      <>
-        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          Đánh giá và hỏi đáp ở hai vị trí khác nhau (ví dụ mỗi mục một tab của theme): dùng hai panel thay cho <Text code>f1genz-reviews</Text> ở mục 2.
-        </Paragraph>
-        <CodeBlock code={snippets.productPanels} />
-        <Paragraph type="secondary" style={{ margin: "12px 0 0" }}>
-          Badge có sẵn điểm khi tải trang, thay cho badge ở mục 3: in giá trị thô từ metafield <Text code>f1genz_reviews</Text> do app ghi.
-        </Paragraph>
-        <CodeBlock code={snippets.cardBadgeSsr} />
-        <Paragraph type="secondary" style={{ margin: "12px 0 0" }}>
-          Không muốn dùng snippet server-side ở mục 4: dùng phần tử dưới, dựng JSON-LD trên trình duyệt. Chỉ dùng một trong hai cách để không có hai khối <Text code>aggregateRating</Text>.
-        </Paragraph>
-        <CodeBlock code={snippets.schemaComponent} />
       </>
     ),
   },

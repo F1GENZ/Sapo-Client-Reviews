@@ -1141,7 +1141,6 @@ async function main() {
     });
 
     console.log("\n--- install guide ---");
-    const SCHEMA_SNIPPET_FILE = path.join(REPO_ROOT, "storefront", "theme", "f1genz-product-schema.bwt");
     const expandAllPanels = async (page) => {
       for (let attempt = 0; attempt < 20; attempt += 1) {
         const closed = page.locator('.ant-collapse-header[aria-expanded="false"]');
@@ -1152,20 +1151,23 @@ async function main() {
     };
     const normalizeBlock = (text) => String(text).replace(/\r\n/g, "\n").trim();
 
-    await scenario("G1", "the Dev guide carries every install step: loader, widgets, the schema file with offers, the slider and the checks", async ({ page }) => {
+    await scenario("G1", "the Dev guide carries the auto-install card and the three manual steps: loader, widget, badge, plus the checks", async ({ page }) => {
       await go(page, withStore("/dev"));
       await expectVisible(page.getByRole("heading", { level: 4, name: "Hướng dẫn kỹ thuật" }), "technical guide title");
       await expandAllPanels(page);
       const blocks = (await page.$$eval("pre", (nodes) => nodes.map((node) => node.textContent || ""))).map(normalizeBlock);
-      const schemaFile = normalizeBlock(readFileSync(SCHEMA_SNIPPET_FILE, "utf8"));
-      assert.ok(blocks.includes(schemaFile), "no code block shows f1genz-product-schema.bwt verbatim, so a merchant cannot copy the file from the app");
-      assert.ok(blocks.includes("{% include 'f1genz-product-schema' %}"), "the include line is not shown");
-      const slider = blocks.find((block) => block.startsWith("<f1genz-curated-slider"));
-      assert.ok(slider, "no code block shows the curated slider element");
-      assert.match(slider, /product-id="\{\{ product\.id \}\}"/);
-      assert.ok(slider.includes(`storeDomain="${STORE}"`), `the slider block lacks the store domain: ${slider}`);
+      const loader = blocks.find((block) => block.includes("__F1GENZ_STOREFRONT_CONFIG"));
+      assert.ok(loader, "no code block shows the loader");
+      assert.ok(loader.includes(`storeDomain: "${STORE}"`), `the loader block lacks the store domain: ${loader}`);
+      const widget = blocks.find((block) => block.startsWith("<f1genz-reviews"));
+      assert.ok(widget, "no code block shows the reviews widget");
+      assert.match(widget, /product-id="\{\{ product\.id \}\}"/);
+      const badge = blocks.find((block) => block.startsWith("<f1genz-rating-badge"));
+      assert.ok(badge, "no code block shows the rating badge");
+      assert.ok(!blocks.some((block) => block.includes("f1genz-curated-slider") || block.includes("f1genz-product-schema")), "the manual steps still show the schema or slider that auto-install now owns");
+      assert.equal(await page.locator(".ant-collapse-item").count(), 3, "the manual paste section must have exactly three steps");
       const prose = (await page.locator(".f1g-dev-page .ant-typography").allInnerTexts()).join("\n");
-      for (const needle of ["offers", "aggregateRating", "autoProductSchema", "Cấu hình → Hiển thị", "No API URL", "Offers"]) {
+      for (const needle of ["JSON-LD", "dải đánh giá nổi bật", "No API URL", "Offers"]) {
         assert.ok(prose.includes(needle), `the explanatory text never mentions ${needle}`);
       }
     });

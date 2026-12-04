@@ -241,9 +241,8 @@ test('P2-2 & P2-3: storefront JS loads page 1 only on PDP init and shares CONFIG
   assert.match(srcJs, /window\.clearTimeout\(removeTimer\)/, 'popup scheduler must clear the remove timer');
 });
 
-test('P2-4 & P2-5: Admin Dev snippet uses product.name and Settings clears smtp.gmail.com when switching to custom SMTP', () => {
+test('P2-4 & P2-5: Admin Dev snippet never uses product.title and Settings clears smtp.gmail.com when switching to custom SMTP', () => {
   const devJsx = fs.readFileSync(path.join(repoRoot, 'client/src/pages/dev/index.jsx'), 'utf8');
-  assert.match(devJsx, /product-name="\{\{\s*product\.name\s*\|\s*escape\s*\}\}"/);
   assert.doesNotMatch(devJsx, /product\.title/);
 
   const settingsJsx = fs.readFileSync(settingsJsxPath, 'utf8');
