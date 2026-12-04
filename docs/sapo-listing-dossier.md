@@ -111,7 +111,7 @@ Bốn tính năng mới, **mặc định tắt** với mọi cửa hàng; mercha
 Bằng chứng production (28/11/2026, shop demo `f1genz-seafoods.mysapo.net`, theme 1033856):
 
 - `GET /api/public/reviews/popup-feed?storeDomain=f1genz-seafoods.mysapo.net` trả item đã mask ("Tran T.") sau khi duyệt đánh giá test, rỗng sau khi dọn.
-- PDP render native cả ba: `.f1genzapp-review-grid` có, popup root `.f1genz-sp-root` có, JSON-LD `Product+aggregateRating` có (screenshot `docs/listing-assets/screenshot-5-popup-social-proof-1024x768.jpeg`, artifact `artifact-a1ed53e8`).
+- PDP render native cả ba: `.f1genzapp-review-grid` có, popup root `.f1genz-sp-root` có, JSON-LD `Product+aggregateRating` có (artifact `artifact-a1ed53e8`).
 - PUT widget-config round-trip bật/tắt đều 200; hai demo shop đã khôi phục `social_proof.enabled=false`, `reviewLayout=list`.
 
 Chưa verify E2E email (cần SMTP Gmail test do chủ cung cấp); pipeline đã có unit test trong `worker` (`npm --prefix worker test`).
