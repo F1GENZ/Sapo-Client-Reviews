@@ -1,3 +1,4 @@
+import type { SocialProofConfig } from '../interfaces/widget-config.interface';
 import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 
 const FORM_MODES = ['hidden', 'optional', 'required'] as const;
@@ -43,6 +44,8 @@ export class UpdateWidgetConfigDto {
   @IsOptional() @IsBoolean() requirePurchaseToReview?: boolean;
   @IsOptional() @IsBoolean() curatedSliderEnabled?: boolean;
   @IsOptional() @IsInt() @Min(5) @Max(15) curatedSliderCount?: number;
+  @IsOptional() @IsBoolean() aiHighlightsEnabled?: boolean;
+  @IsOptional() social_proof?: Partial<SocialProofConfig>;
 }
 
 export const WIDGET_CONFIG_KEYS = [
@@ -85,4 +88,6 @@ export const WIDGET_CONFIG_KEYS = [
   'requirePurchaseToReview',
   'curatedSliderEnabled',
   'curatedSliderCount',
+  'aiHighlightsEnabled',
+  'social_proof',
 ] as const;

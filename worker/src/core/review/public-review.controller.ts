@@ -28,6 +28,7 @@ import { normalizeStoreDomainCandidate } from '../common/security/public-rate-li
 import { sanitizePublicMedia, type PublicIdentity } from './public-review-input';
 import { normalizePhone } from '../purchase/purchase-store.service';
 import { buildSliderPayload, resolveSliderSettings } from './slider-payload';
+import { HighlightsService } from '../ai/highlights.service';
 
 const IDENTITY_RATE_WINDOW_SECONDS = 3600;
 const IDENTITY_RATE_MAX = 30;
@@ -41,6 +42,7 @@ type ReviewBody = IdentityBody & {
   author?: unknown;
   title?: unknown;
   media?: unknown;
+  review_token?: unknown;
 };
 
 const optionalText = (value: unknown, label: string, max: number): string | undefined => {
@@ -70,6 +72,7 @@ export class PublicReviewController {
     private readonly sapoService: SapoService,
     @Inject(APP_ENV) private readonly env: AppEnv,
     private readonly rateLimit: IngressRateLimitService,
+    private readonly highlights: HighlightsService,
   ) {}
 
   private async assertPublicRate(
@@ -123,6 +126,25 @@ export class PublicReviewController {
     const storeDomain = this.extractStoreDomain(storeDomainHeader, storeDomainQuery);
     const config = await this.reviewService.getPublicWidgetConfig(storeDomain);
     return { data: config };
+  }
+
+  @Get('popup-feed')
+  async getPopupFeed(
+    @Headers('x-store-domain') storeDomainHeader?: string,
+    @Query('storeDomain') storeDomainQuery?: string,
+  ) {
+    const storeDomain = this.extractStoreDomain(storeDomainHeader, storeDomainQuery);
+    return { data: await this.reviewService.getPopupFeed(storeDomain) };
+  }
+
+  @Get(':productId/highlights')
+  async getHighlights(
+    @Param('productId', NumericIdPipe) productId: string,
+    @Headers('x-store-domain') storeDomainHeader?: string,
+    @Query('storeDomain') storeDomainQuery?: string,
+  ) {
+    const storeDomain = this.extractStoreDomain(storeDomainHeader, storeDomainQuery);
+    return { data: await this.highlights.getPublic(storeDomain, productId) };
   }
 
   @Get('summaries')
@@ -239,6 +261,7 @@ export class PublicReviewController {
     if (author.length < 2) throw new BadRequestException('Author must be at least 2 characters');
     const content = optionalText(body.content, 'Content', 2000);
     const title = optionalText(body.title, 'Title', 100);
+    const reviewToken = optionalText(body.review_token, 'review_token', 300);
     const identity = parseIdentity(body);
     const media = sanitizePublicMedia(body.media, {
       publicDomain: this.env.R2_PUBLIC_DOMAIN,
@@ -249,7 +272,7 @@ export class PublicReviewController {
     const review = await this.reviewService.submitPublicReview(
       storeDomain,
       productId,
-      { rating, content: content ?? '', author, title, email: identity.email, phone: identity.phone, media },
+      { rating, content: content ?? '', author, title, email: identity.email, phone: identity.phone, reviewToken, media },
       {
         chargeIdentity: (charged) => this.chargeIdentity(storeDomain, charged),
         resolveToken: () =>

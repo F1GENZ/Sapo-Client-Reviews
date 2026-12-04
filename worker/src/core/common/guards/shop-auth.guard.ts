@@ -76,6 +76,9 @@ export class ShopAuthGuard implements CanActivate {
     if (!sessionToken) throw new UnauthorizedException('Missing auth session');
 
     const session = this.sessionService.verifySessionToken(sessionToken);
+    if (await this.sessionService.isSessionTokenRevoked(sessionToken, session)) {
+      throw new UnauthorizedException('Auth session has been revoked');
+    }
     if (!STORE_DOMAIN_RE.test(session.storeDomain)) throw new BadRequestException('Invalid storeDomain');
     if (requestedStoreDomain && requestedStoreDomain !== session.storeDomain) {
       throw new UnauthorizedException('StoreDomain does not match auth session');

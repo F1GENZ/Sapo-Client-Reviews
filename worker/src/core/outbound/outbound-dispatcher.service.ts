@@ -165,11 +165,11 @@ export class OutboundDispatcherService {
         });
         return 'delivered';
       }
-      await this.scheduleRetry(deliveryId, delivery.attempts + 1, response.status, `HTTP ${response.status} ${snippet}`.trim());
+      await this.scheduleRetry(deliveryId, delivery.attempts, response.status, `HTTP ${response.status} ${snippet}`.trim());
       return 'failed';
     } catch (error) {
       const message = error instanceof Error ? error.message : 'request_failed';
-      await this.scheduleRetry(deliveryId, delivery.attempts + 1, null, message.slice(0, MAX_RESPONSE_SNIPPET));
+      await this.scheduleRetry(deliveryId, delivery.attempts, null, message.slice(0, MAX_RESPONSE_SNIPPET));
       return 'failed';
     } finally {
       clearTimeout(timer);

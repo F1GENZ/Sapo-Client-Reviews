@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ForbiddenException, Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { APP_ENV } from '../config/app-config.module';
 import type { AppEnv } from '../config/env.schema';
 import type {
@@ -11,15 +11,18 @@ import type {
   SapoMetafieldUpdatePayload,
   SapoProduct,
   SapoShop,
+  SapoScriptTag,
   SapoWebhook,
 } from './sapo.types';
 import { normalizeMetafieldPayload } from './sapo.types';
+import { withDeadline } from '../common/deadline';
 
 const NUMERIC_ID_REGEX = /^\d{1,20}$/;
 const METAFIELD_PAGE_LIMIT = 250;
 const METAFIELD_MAX_PAGES = 20;
 const DEFAULT_RETRY_AFTER_SECONDS = 2;
 const MAX_RETRIES = 5;
+const SAPO_API_TIMEOUT_MS = 15_000;
 
 const parseRetryAfterHeader = (headers: Headers): number => {
   const value = headers.get('retry-after');
@@ -136,14 +139,17 @@ export class SapoApiService {
   private async fetch(storeDomain: string, accessToken: string, path: string, init: RequestInit = {}): Promise<Response> {
     return this.throttledRequest(storeDomain, async () => {
       const url = this.buildUrl(storeDomain, path);
-      const res = await fetch(url, {
-        ...init,
-        headers: {
-          'X-Sapo-Access-Token': accessToken,
-          Accept: 'application/json',
-          ...init.headers,
-        },
-      });
+      const res = await withDeadline(SAPO_API_TIMEOUT_MS, (signal) =>
+        fetch(url, {
+          ...init,
+          signal: init.signal ?? signal,
+          headers: {
+            'X-Sapo-Access-Token': accessToken,
+            Accept: 'application/json',
+            ...init.headers,
+          },
+        }),
+      );
       const pauseMs = callLimitPauseMs(res.headers);
       if (pauseMs > 0) this.extendCooldown(storeDomain, pauseMs);
       if (!res.ok) {
@@ -176,19 +182,22 @@ export class SapoApiService {
       client_secret: this.env.SAPO_CLIENT_SECRET,
     });
     const url = `https://${storeDomain}/admin/oauth/access_token`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: params.toString(),
+    return withDeadline(SAPO_API_TIMEOUT_MS, async (signal) => {
+      const res = await fetch(url, {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: params.toString(),
+      });
+      if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+        throw new UnauthorizedException('Sapo rejected the authorization code');
+      }
+      if (!res.ok) {
+        this.logger.warn(`Sapo token exchange failed for ${storeDomain}: HTTP ${res.status}`);
+        throw new BadGatewayException('Sapo token exchange failed');
+      }
+      return res.json() as Promise<OAuthTokenPayload>;
     });
-    if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
-      throw new UnauthorizedException('Sapo rejected the authorization code');
-    }
-    if (!res.ok) {
-      this.logger.warn(`Sapo token exchange failed for ${storeDomain}: HTTP ${res.status}`);
-      throw new BadGatewayException('Sapo token exchange failed');
-    }
-    return res.json() as Promise<OAuthTokenPayload>;
   }
 
   async getShop(storeDomain: string, accessToken: string): Promise<SapoShop> {
@@ -360,6 +369,72 @@ export class SapoApiService {
   async deleteWebhook(storeDomain: string, accessToken: string, webhookId: string): Promise<void> {
     assertNumericId(webhookId, 'webhookId');
     await this.fetch(storeDomain, accessToken, `/webhooks/${webhookId}.json`, { method: 'DELETE' });
+  }
+
+  private async scriptTagRequest(storeDomain: string, accessToken: string, path: string, init: RequestInit = {}): Promise<Response> {
+    try {
+      return await this.fetch(storeDomain, accessToken, path, init);
+    } catch (error) {
+      if (error instanceof ResponseError && (error.status === 401 || error.status === 403)) {
+        throw new ForbiddenException({
+          code: 'script_tag_scope_missing',
+          message: 'Ứng dụng chưa được cấp quyền Script Tag. Cần cấp quyền lại cho ứng dụng.',
+        });
+      }
+      throw error;
+    }
+  }
+
+  async listScriptTags(storeDomain: string, accessToken: string): Promise<SapoScriptTag[]> {
+    const res = await this.scriptTagRequest(storeDomain, accessToken, '/script_tags.json?limit=250');
+    const payload = await res.json() as { script_tags?: SapoScriptTag[] };
+    return payload.script_tags ?? [];
+  }
+
+  async createScriptTag(storeDomain: string, accessToken: string, src: string): Promise<SapoScriptTag> {
+    let res: Response;
+    try {
+      res = await this.scriptTagRequest(storeDomain, accessToken, '/script_tags.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ script_tag: { event: 'onload', src } }),
+      });
+    } catch (error) {
+      if (error instanceof ResponseError) {
+        this.logger.warn(`Sapo createScriptTag failed store=${storeDomain} status=${error.status}`);
+        throw new BadRequestException({ message: 'Sapo tạo Script Tag thất bại', status: error.status });
+      }
+      throw error;
+    }
+    const payload = await res.json() as { script_tag?: SapoScriptTag };
+    if (!payload.script_tag) throw new BadGatewayException('Sapo create script tag returned no script tag');
+    return payload.script_tag;
+  }
+
+  async updateScriptTag(storeDomain: string, accessToken: string, scriptTagId: number, src: string): Promise<void> {
+    assertNumericId(String(scriptTagId), 'scriptTagId');
+    try {
+      await this.scriptTagRequest(storeDomain, accessToken, `/script_tags/${scriptTagId}.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ script_tag: { id: scriptTagId, src } }),
+      });
+    } catch (error) {
+      if (error instanceof ResponseError) {
+        throw new BadRequestException({ message: 'Sapo cập nhật Script Tag thất bại', status: error.status });
+      }
+      throw error;
+    }
+  }
+
+  async deleteScriptTag(storeDomain: string, accessToken: string, scriptTagId: number): Promise<void> {
+    assertNumericId(String(scriptTagId), 'scriptTagId');
+    try {
+      await this.scriptTagRequest(storeDomain, accessToken, `/script_tags/${scriptTagId}.json`, { method: 'DELETE' });
+    } catch (error) {
+      if (error instanceof ResponseError && error.status === 404) return;
+      throw error;
+    }
   }
 }
 

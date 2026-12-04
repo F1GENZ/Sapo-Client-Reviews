@@ -56,8 +56,8 @@ function readDtoFields(relativeFile, className) {
   return fields;
 }
 
-const WIDGET_FIELDS = readDtoFields("src/review/dto/update-widget-config.dto.ts", "UpdateWidgetConfigDto");
-const SPAM_FIELDS = readDtoFields("src/review/dto/update-spam-config.dto.ts", "UpdateSpamConfigDto");
+const WIDGET_FIELDS = readDtoFields("worker/src/core/review/dto/update-widget-config.dto.ts", "UpdateWidgetConfigDto");
+const SPAM_FIELDS = readDtoFields("worker/src/core/review/dto/update-spam-config.dto.ts", "UpdateSpamConfigDto");
 
 // The tab strip scrolls under the pointer when its target sits at the overflow edge, so tabs are opened with the keyboard, which is also the accessible path.
 async function openTabByKeyboard(page, name) {
@@ -145,6 +145,19 @@ function seedState() {
     ],
     widgetConfig: { titleText: "Đánh giá sản phẩm", showTitle: true, showDate: true, showFilter: true, showSort: true },
     spamConfig: { blockedWords: [], maxContentLength: 5000 },
+    reviewRequest: {
+      enabled: false,
+      backend: "smtp",
+      smtp: null,
+      api_key_set: false,
+      api_key_hint: "",
+      from_email: "",
+      from_name: "",
+      delay_days: 3,
+      discount_code: "",
+      subject_tpl: "",
+      body_tpl: "",
+    },
     persisted: { widgetPuts: [], spamPuts: [], imports: [], dropped: [] },
     handoffs: new Map(),
     exchanges: 0,
@@ -325,6 +338,21 @@ function adminApi(state, overrides = {}) {
         state.spamConfig = { ...state.spamConfig, ...accepted };
       }
       return ok(state.spamConfig);
+    }
+    if (pathname === "/api/admin/reviews/config/review-request") {
+      if (method === "PUT" || method === "PATCH") {
+        const next = { ...state.reviewRequest, ...(payload || {}) };
+        if (payload?.api_key) {
+          next.api_key_set = true;
+          delete next.api_key;
+        }
+        if (payload?.smtp && typeof payload.smtp === "object") {
+          const { pass, ...smtp } = payload.smtp;
+          next.smtp = { ...(next.smtp || {}), ...smtp, pass_set: Boolean(pass) || Boolean(next.smtp?.pass_set) };
+        }
+        state.reviewRequest = next;
+      }
+      return ok(state.reviewRequest);
     }
     if (pathname === "/api/admin/reviews/bulk" && method === "POST") {
       const items = Array.isArray(payload.items) ? payload.items : [];
@@ -1138,33 +1166,25 @@ async function main() {
     });
 
     console.log("\n--- install guide ---");
-    const SCHEMA_SNIPPET_FILE = path.join(REPO_ROOT, "storefront", "theme", "f1genz-product-schema.bwt");
-    const expandAllPanels = async (page) => {
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        const closed = page.locator('.ant-collapse-header[aria-expanded="false"]');
-        if ((await closed.count()) === 0) return;
-        await closed.first().click();
-      }
-      throw new Error("a collapse panel never opened");
-    };
     const normalizeBlock = (text) => String(text).replace(/\r\n/g, "\n").trim();
 
-    await scenario("G1", "the Dev guide carries every install step: loader, widgets, the schema file with offers, the slider and the checks", async ({ page }) => {
+    await scenario("G1", "the Dev guide carries the two manual steps, widget and badge, plus the checks", async ({ page }) => {
       await go(page, withStore("/dev"));
       await expectVisible(page.getByRole("heading", { level: 4, name: "Hướng dẫn kỹ thuật" }), "technical guide title");
-      await expandAllPanels(page);
       const blocks = (await page.$$eval("pre", (nodes) => nodes.map((node) => node.textContent || ""))).map(normalizeBlock);
-      const schemaFile = normalizeBlock(readFileSync(SCHEMA_SNIPPET_FILE, "utf8"));
-      assert.ok(blocks.includes(schemaFile), "no code block shows f1genz-product-schema.bwt verbatim, so a merchant cannot copy the file from the app");
-      assert.ok(blocks.includes("{% include 'f1genz-product-schema' %}"), "the include line is not shown");
-      const slider = blocks.find((block) => block.startsWith("<f1genz-curated-slider"));
-      assert.ok(slider, "no code block shows the curated slider element");
-      assert.match(slider, /product-id="\{\{ product\.id \}\}"/);
-      assert.ok(slider.includes(`storeDomain="${STORE}"`), `the slider block lacks the store domain: ${slider}`);
+      assert.ok(!blocks.some((block) => block.includes("__F1GENZ_STOREFRONT_CONFIG")), "the guide still asks for a manual loader");
+      const widget = blocks.find((block) => block.startsWith("<f1genz-reviews"));
+      assert.ok(widget, "no code block shows the reviews widget");
+      assert.match(widget, /product-id="\{\{ product\.id \}\}"/);
+      const badge = blocks.find((block) => block.startsWith("<f1genz-rating-badge"));
+      assert.ok(badge, "no code block shows the rating badge");
+      assert.ok(!blocks.some((block) => block.includes("f1genz-curated-slider") || block.includes("f1genz-product-schema")), "the manual steps still show the schema or slider");
+      assert.equal(await page.locator("[data-step]").count(), 2, "the manual paste section must have exactly two steps");
       const prose = (await page.locator(".f1g-dev-page .ant-typography").allInnerTexts()).join("\n");
-      for (const needle of ["offers", "aggregateRating", "autoProductSchema", "Cấu hình → Hiển thị", "No API URL", "Offers"]) {
+      for (const needle of ["No API URL", "Offers", "Rich Results Test"]) {
         assert.ok(prose.includes(needle), `the explanatory text never mentions ${needle}`);
       }
+      assert.ok(!(await page.locator("body").innerText()).includes("Loader CSS/JS tự động"), "the loader card is still rendered");
     });
 
     await scenario("G2", "the operations guide starts with the theme step, links to the Dev guide and names offers", async ({ page }) => {
@@ -1180,10 +1200,9 @@ async function main() {
       assert.equal(new URL(page.url()).searchParams.get("storeDomain"), STORE, "the link dropped the store");
     });
 
-    await scenario("G3", "the Dev guide with every panel open does not overflow at 375px", { viewport: { width: 375, height: 800 } }, async ({ page }) => {
+    await scenario("G3", "the Dev guide does not overflow at 375px", { viewport: { width: 375, height: 800 } }, async ({ page }) => {
       await go(page, withStore("/dev"));
-      await expandAllPanels(page);
-      await assertNoHorizontalOverflow(page, "/dev with every panel open");
+      await assertNoHorizontalOverflow(page, "/dev");
     });
 
     console.log("\n--- labels and click targets ---");
@@ -1197,8 +1216,8 @@ async function main() {
       assert.deepEqual(small, [], `links under 24 px: ${JSON.stringify(small)}`);
     });
 
-    await scenario("T1", "operations, integrations and the technical guide use one Vietnamese name in the menu, breadcrumb and title", async ({ page }) => {
-      for (const [route, name] of [["/health", "Vận hành"], ["/integrations", "Tích hợp"], ["/dev", "Hướng dẫn kỹ thuật"]]) {
+    await scenario("T1", "operations and the technical guide use one Vietnamese name in the menu, breadcrumb and title", async ({ page }) => {
+      for (const [route, name] of [["/health", "Vận hành"], ["/dev", "Hướng dẫn kỹ thuật"]]) {
         await go(page, withStore(route));
         await expectVisible(page.getByRole("heading", { level: 4 }).first(), `${route} title`);
         const seen = await page.evaluate(() => ({
@@ -1210,6 +1229,16 @@ async function main() {
         assert.deepEqual([seen.menu, seen.crumb, seen.title], [name, name, name], `${route}: menu / breadcrumb / title`);
         assert.ok(!/Dev guide/.test(seen.body), `${route} still shows the English label "Dev guide"`);
       }
+      await go(page, withStore("/integrations"));
+      const integrations = await page.evaluate(() => ({
+        path: window.location.pathname,
+        menu: [...document.querySelectorAll(".ant-menu-item")].map((item) => (item.textContent || "").trim()),
+        heading: (document.querySelector("h4")?.textContent || "").trim(),
+      }));
+      assert.equal(integrations.path, "/", "/integrations no longer redirects to the overview");
+      assert.equal(integrations.menu.includes("Tích hợp"), false, "the hidden integrations entry is still in the menu");
+      assert.equal(integrations.heading, "Tổng quan", "the hidden route rendered its own page");
+
       await go(page, withStore("/guide"));
       await expectVisible(page.getByRole("heading", { level: 4 }).first(), "guide title");
       assert.ok(!/Dev guide/.test(await page.locator("body").innerText()), "the guide still shows the English label \"Dev guide\"");
@@ -1282,6 +1311,22 @@ async function main() {
       }));
       assert.equal(stored.token, "launch-session-token");
       assert.ok(!/auth_session_token/.test(stored.cookie), "the session token was written to a JS-readable cookie");
+    });
+
+    await scenario("A4b", "a signed launch for a store without an install navigates top-level to the Sapo install screen", { auth: false }, async ({ page, requests }) => {
+      const authorizeUrl = `https://${STORE}/admin/oauth/authorize?client_id=e2e&state=sapo_oauth_install`;
+      let navigated = null;
+      await page.route(/^https:\/\/e2e-shop\.mysapo\.net\/.*/, async (route) => {
+        navigated = route.request().url();
+        await route.fulfill({ status: 200, contentType: "text/html", body: "<title>authorize</title>" });
+      });
+      await page.context().route("**/api/oauth/install/login/verify-hmac**", (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: authorizeUrl, reason: "install_required" }) }),
+      );
+      await go(page, `/?hmac=Zm9v%3D&store=${STORE}&timestamp=1700000000`);
+      await waitUntil(() => navigated !== null, { timeout: 8000 });
+      assert.equal(navigated, authorizeUrl);
+      assert(!requests.some((r) => r.pathname === "/api/auth/session/exchange"), "exchange attempted for a store without an install");
     });
 
     await scenario("A5", "an invalid or expired launch URL shows the launch error and the login form", { auth: false }, async ({ page, requests }) => {

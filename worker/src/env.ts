@@ -78,7 +78,7 @@ export const buildAppEnv = (raw: WorkerEnv): AppEnv => {
 
     SAPO_CLIENT_ID: String(raw.SAPO_CLIENT_ID ?? ''),
     SAPO_CLIENT_SECRET: String(raw.SAPO_CLIENT_SECRET ?? ''),
-    SAPO_SCOPE: String(raw.SAPO_SCOPE ?? 'read_products,write_products,read_orders,write_content'),
+    SAPO_SCOPE: String(raw.SAPO_SCOPE ?? 'read_products,write_products,read_orders,write_content,read_script_tags,write_script_tags'),
     SAPO_INSTALL_CALLBACK_URL: String(
       raw.SAPO_INSTALL_CALLBACK_URL ?? 'https://api-sapo-reviews.f1genz.dev/api/oauth/install/callback',
     ),
@@ -87,10 +87,7 @@ export const buildAppEnv = (raw: WorkerEnv): AppEnv => {
     ),
     SAPO_API_MAX_CONCURRENT: Number(raw.SAPO_API_MAX_CONCURRENT ?? 2),
 
-    R2_WORKER_URL: String(raw.R2_WORKER_URL ?? 'https://f1genz-sapo-reviews-media.icy-wind-c674.workers.dev').replace(
-      /\/+$/,
-      '',
-    ),
+    R2_WORKER_URL: String(raw.R2_WORKER_URL ?? '').replace(/\/+$/, ''),
     R2_UPLOAD_SECRET: String(raw.R2_UPLOAD_SECRET ?? ''),
     R2_PUBLIC_DOMAIN: String(raw.R2_PUBLIC_DOMAIN ?? 'images-sapo.f1genz.dev'),
 

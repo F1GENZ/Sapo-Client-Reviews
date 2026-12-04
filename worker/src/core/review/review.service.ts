@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -9,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { APP_ENV } from '../config/app-config.module';
 import { mergeInstallMetadataKey } from '../database/install-metadata';
 import {
   MetafieldSyncPendingService,
@@ -31,7 +33,10 @@ import type { Review, RatingSummary, MediaItem } from './interfaces/review.inter
 import type { SpamConfig } from './interfaces/spam-config.interface';
 import { DEFAULT_SPAM_CONFIG } from './interfaces/spam-config.interface';
 import type { WidgetConfig } from './interfaces/widget-config.interface';
-import { DEFAULT_WIDGET_CONFIG } from './interfaces/widget-config.interface';
+import { DEFAULT_WIDGET_CONFIG, normalizeSocialProof } from './interfaces/widget-config.interface';
+import { buildPopupFeed, emptyPopupFeed, type PopupFeed } from './popup-feed';
+import { createReviewTokenSigner, type ReviewTokenSigner } from '../email/review-token';
+import type { AppEnv } from '../config/env.schema';
 import type { CreateReviewDto } from './dto/create-review.dto';
 import type { UpdateReviewDto } from './dto/update-review.dto';
 import { WIDGET_CONFIG_KEYS, type UpdateWidgetConfigDto } from './dto/update-widget-config.dto';
@@ -144,12 +149,13 @@ const ALLOWED_WIDGET_KEYS = new Set<string>(WIDGET_CONFIG_KEYS);
 
 const toWidgetConfig = (saved: unknown): WidgetConfig => {
   const entries = saved && typeof saved === 'object' ? Object.entries(saved) : [];
-  return {
+  const merged = {
     ...DEFAULT_WIDGET_CONFIG,
     ...(Object.fromEntries(
       entries.filter(([key, val]) => ALLOWED_WIDGET_KEYS.has(key) && val !== undefined),
     ) as Partial<WidgetConfig>),
   };
+  return { ...merged, social_proof: normalizeSocialProof((merged as Record<string, unknown>).social_proof) };
 };
 
 export type SummaryMetafield = {
@@ -323,15 +329,20 @@ export class ReviewService {
     private readonly pending: MetafieldSyncPendingService,
     private readonly media: MediaService,
     private readonly outbound: OutboundWebhookService,
+    @Inject(APP_ENV) private readonly env: AppEnv,
   ) {}
+
+  private reviewTokenSigner(): ReviewTokenSigner {
+    return createReviewTokenSigner(this.env.DATA_ENCRYPTION_KEY);
+  }
 
   private lockKey(shopId: string, productId: string): string {
     return `lock:review:${shopId}:${productId}`;
   }
 
   // Safety: a merchant-facing write must not fail because a webhook fan-out failed; the delivery row is the durable record.
-  private emitOutbound(storeDomain: string, event: OutboundEvent, data: Record<string, unknown>): void {
-    void this.outbound
+  private async emitOutbound(storeDomain: string, event: OutboundEvent, data: Record<string, unknown>): Promise<void> {
+    await this.outbound
       .enqueue(storeDomain, event, data)
       .catch((error: unknown) => {
         this.logger.warn(
@@ -659,7 +670,7 @@ export class ReviewService {
         await this.syncPublicSummary(storeDomain, token, productId);
       }
 
-      this.emitOutbound(storeDomain, 'review.created', {
+      await this.emitOutbound(storeDomain, 'review.created', {
         productId,
         reviewId,
         rating: dto.rating,
@@ -668,7 +679,7 @@ export class ReviewService {
         created_at: dto.created_at ?? now,
       });
       if (status === 'approved') {
-        this.emitOutbound(storeDomain, 'review.approved', { productId, reviewId, rating: dto.rating });
+        await this.emitOutbound(storeDomain, 'review.approved', { productId, reviewId, rating: dto.rating });
       }
 
       return {
@@ -718,7 +729,10 @@ export class ReviewService {
     const hasIdentity = Boolean(identity.email || identity.phone);
     const gated = config.requirePurchaseToReview === true;
 
-    if (gated && !hasIdentity) {
+    // A signed link from the review-request email proves the purchase without identity input.
+    const tokenOrderId = input.reviewToken ? this.reviewTokenSigner().verify(install.shopId, input.reviewToken, productId) : null;
+
+    if (gated && !hasIdentity && !tokenOrderId) {
       throw new BadRequestException({
         code: 'identity_required',
         message: 'Email or phone is required to verify your purchase',
@@ -726,9 +740,9 @@ export class ReviewService {
     }
     if (hasIdentity) await hooks.chargeIdentity(identity);
 
-    const verified = hasIdentity
-      ? await this.lookupPurchase(install.shopId, productId, identity, gated)
-      : false;
+    const verified =
+      Boolean(tokenOrderId) ||
+      (hasIdentity ? await this.lookupPurchase(install.shopId, productId, identity, gated) : false);
     if (gated && !verified) {
       throw new ForbiddenException({
         code: 'purchase_required',
@@ -848,7 +862,7 @@ export class ReviewService {
     }
 
     if (removedMedia.length) await this.media.deleteByUrls(removedMedia, storeDomain);
-    this.emitOutbound(storeDomain, 'review.updated', {
+    await this.emitOutbound(storeDomain, 'review.updated', {
       productId,
       reviewId,
       rating: result.rating,
@@ -876,7 +890,7 @@ export class ReviewService {
       await this.syncPublicSummary(storeDomain, token, productId);
 
       if (existing.status !== status) {
-        this.emitOutbound(
+        await this.emitOutbound(
           storeDomain,
           status === 'approved' ? 'review.approved' : 'review.updated',
           { productId, reviewId, rating: existing.rating, status },
@@ -924,9 +938,8 @@ export class ReviewService {
         sourceRawJson: existing.sourceRawJson,
       });
 
-      await this.syncPublicSummary(storeDomain, token, productId);
       if (normalizedReply) {
-        this.emitOutbound(storeDomain, 'review.replied', { productId, reviewId });
+        await this.emitOutbound(storeDomain, 'review.replied', { productId, reviewId });
       }
       const mapped = toDomainReview({
         ...existing,
@@ -1015,7 +1028,7 @@ export class ReviewService {
 
     if (ownedMedia.length) await this.media.deleteByUrls(ownedMedia, storeDomain);
     if (result.deleted) {
-      this.emitOutbound(storeDomain, 'review.deleted', { productId, reviewId });
+      await this.emitOutbound(storeDomain, 'review.deleted', { productId, reviewId });
     }
     return result;
   }
@@ -1116,6 +1129,20 @@ export class ReviewService {
     const install = await this.resolveServingInstall(storeDomain);
     if (!install) return { ...DEFAULT_WIDGET_CONFIG };
     return this.readWidgetConfig(install.metadata);
+  }
+
+  /** Social-proof popup feed: masked recent high-rating reviews, cached 60 s per shop+rating floor. */
+  async getPopupFeed(storeDomain: string): Promise<PopupFeed> {
+    const install = await this.resolveServingInstall(storeDomain);
+    if (!install) return emptyPopupFeed();
+    const config = this.readWidgetConfig(install.metadata);
+    if (!config.social_proof.enabled) return emptyPopupFeed();
+    const cacheKey = `popup-feed:${install.shopId}:${config.social_proof.min_rating}`;
+    const cached = await this.redis.get<PopupFeed>(cacheKey).catch(() => null);
+    if (cached && Array.isArray(cached.items) && typeof cached.updated_at === 'number') return cached;
+    const feed = await buildPopupFeed(this.prisma, install.shopId, config.social_proof.min_rating);
+    await this.redis.set(cacheKey, feed, 60).catch(() => undefined);
+    return feed;
   }
 
   async getServingWidgetConfig(storeDomain: string): Promise<WidgetConfig> {
@@ -1248,6 +1275,11 @@ export class ReviewService {
     const patch = Object.fromEntries(
       Object.entries(rawPatch).filter(([key]) => ALLOWED_WIDGET_KEYS.has(key)),
     );
+    if (patch.social_proof !== undefined) {
+      // Sub-field merge: a PUT of {social_proof:{enabled:true}} keeps the other popup settings.
+      const current = this.readWidgetConfig(install.metadata);
+      patch.social_proof = normalizeSocialProof({ ...current.social_proof, ...(patch.social_proof as Record<string, unknown>) });
+    }
     const saved = await mergeInstallMetadataKey(this.prisma, storeDomain, WIDGET_CONFIG_METADATA_KEY, patch);
     if (!saved) throw new ConflictException('App not installed for this store');
     const config = toWidgetConfig(saved);

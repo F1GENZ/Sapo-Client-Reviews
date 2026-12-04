@@ -44,12 +44,12 @@
     return '';
   }
 
-  function readRuntimeConfigFromScript() {
+  function storefrontScriptTags() {
     const currentScript =
       document.currentScript instanceof HTMLScriptElement
         ? document.currentScript
         : null;
-    const candidates = [
+    return [
       currentScript,
       ...Array.from(document.querySelectorAll('script[src]')).filter((script) =>
         /\/storefront\/f1genz-storefront\.js(?:[?#].*)?$/i.test(
@@ -57,8 +57,31 @@
         ),
       ),
     ].filter(Boolean);
+  }
 
-    for (const script of candidates) {
+  function readScriptParam(name) {
+    const pattern = new RegExp(`[?&]${name}=([^&#]*)`);
+    for (const script of storefrontScriptTags()) {
+      if (!(script instanceof HTMLScriptElement)) continue;
+      let src = '';
+      try {
+        src = script.src || script.getAttribute('src') || '';
+      } catch {
+        src = '';
+      }
+      const match = pattern.exec(src);
+      if (!match) continue;
+      try {
+        return decodeURIComponent(match[1]);
+      } catch {
+        return match[1];
+      }
+    }
+    return '';
+  }
+
+  function readRuntimeConfigFromScript() {
+    for (const script of storefrontScriptTags()) {
       if (!(script instanceof HTMLScriptElement)) continue;
       const explicit = normalizeApiUrl(script.dataset.apiUrl || script.getAttribute('data-api-url'));
       if (explicit) return explicit;
@@ -263,6 +286,20 @@
     return `${base}${separator}storeDomain=${encodeURIComponent(normalizedStoreDomain)}${hash}`;
   }
 
+  function normalizeHighlights(payload) {
+    if (!payload || typeof payload !== 'object' || typeof payload.summary !== 'string' || !payload.summary.trim()) return null;
+    const list = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === 'string' && item.trim()) : []);
+    return { summary: payload.summary.trim(), pros: list(payload.pros), cons: list(payload.cons) };
+  }
+
+  function renderHighlights(highlights) {
+    if (!highlights) return '';
+    const items = (list) => list.map((item) => `<li>${escapeHTML(item)}</li>`).join('');
+    const pros = highlights.pros.length ? `<div class="f1genz-sapo-review-highlights__col f1genz-sapo-review-highlights__col--pros"><strong>Điểm được khen</strong><ul>${items(highlights.pros)}</ul></div>` : '';
+    const cons = highlights.cons.length ? `<div class="f1genz-sapo-review-highlights__col f1genz-sapo-review-highlights__col--cons"><strong>Điểm cần lưu ý</strong><ul>${items(highlights.cons)}</ul></div>` : '';
+    return `<div class="f1genz-sapo-review-highlights"><div class="f1genz-sapo-review-highlights__head"><strong>Tổng quan từ khách hàng</strong><span class="f1genz-sapo-review-highlights__tag">Tóm tắt bằng AI</span></div><p class="f1genz-sapo-review-highlights__summary">${escapeHTML(highlights.summary)}</p>${pros || cons ? `<div class="f1genz-sapo-review-highlights__cols">${pros}${cons}</div>` : ''}</div>`;
+  }
+
   function fetchJSON(url, storeDomain, options = {}) {
     const method = String(options.method || 'GET').toUpperCase();
     const headers = { ...(options.headers || {}) };
@@ -368,6 +405,14 @@
 
   function requiresPurchaseIdentity(config) {
     return !!(config && config.requirePurchaseToReview);
+  }
+
+  function getUrlReviewToken() {
+    try {
+      return String(new URLSearchParams(window.location.search).get('f1genz_review_token') || '').trim();
+    } catch {
+      return '';
+    }
   }
 
   function isValidEmail(value) {
@@ -511,14 +556,20 @@
     return { total, answered, unanswered: total - answered };
   }
 
+  const REVIEW_PAGE_STATE = new Map();
+  const QNA_PAGE_STATE = new Map();
+
   function clearReviewCache(apiUrl, storeDomain, productId) {
     const key = reviewCacheKey(apiUrl, storeDomain, productId);
     REVIEW_LIST_CACHE.delete(key);
     REVIEW_SUMMARY_CACHE.delete(key);
+    REVIEW_PAGE_STATE.delete(key);
   }
 
   function clearQnaCache(apiUrl, storeDomain, productId) {
-    QNA_LIST_CACHE.delete(reviewCacheKey(apiUrl, storeDomain, productId));
+    const key = reviewCacheKey(apiUrl, storeDomain, productId);
+    QNA_LIST_CACHE.delete(key);
+    QNA_PAGE_STATE.delete(key);
   }
 
   function readPublicPage(payload) {
@@ -530,59 +581,143 @@
     return { rows: [], total: null };
   }
 
-  async function fetchAllPublicPages(baseUrl, storeDomain) {
-    const seen = new Set();
-    const rows = [];
-    for (let pageNumber = 1; pageNumber <= PUBLIC_MAX_PAGES; pageNumber += 1) {
-      let payload;
-      try {
-        payload = await fetchJSON(`${baseUrl}?page=${pageNumber}&limit=${PUBLIC_PAGE_SIZE}`, storeDomain);
-      } catch (error) {
-        if (pageNumber === 1) throw error;
-        break;
-      }
-      const page = readPublicPage(payload);
-      let added = 0;
-      page.rows.forEach((row) => {
-        const key = String(row && row.id != null ? row.id : '');
-        if (key && seen.has(key)) return;
-        if (key) seen.add(key);
-        rows.push(row);
-        added += 1;
-      });
-      if (!added || page.rows.length < PUBLIC_PAGE_SIZE || (page.total !== null && rows.length >= page.total)) break;
-    }
-    return rows;
+  async function fetchPublicPage(baseUrl, storeDomain, pageNumber) {
+    const payload = await fetchJSON(`${baseUrl}?page=${pageNumber}&limit=${PUBLIC_PAGE_SIZE}`, storeDomain);
+    const page = readPublicPage(payload);
+    return {
+      rows: page.rows,
+      total: page.total,
+      pageNumber,
+    };
   }
 
-  function getPublicReviews(apiUrl, storeDomain, productId) {
-    const normalizedProductId = String(productId || '').trim();
-    if (!apiUrl || !storeDomain || !normalizedProductId) return Promise.resolve([]);
-    const cacheKey = reviewCacheKey(apiUrl, storeDomain, normalizedProductId);
-    if (REVIEW_LIST_CACHE.has(cacheKey)) return REVIEW_LIST_CACHE.get(cacheKey);
+  function appendUniqueRows(state, incomingRows, total) {
+    let added = 0;
+    incomingRows.forEach((row) => {
+      const key = String(row && row.id != null ? row.id : '');
+      if (key && state.seen.has(key)) return;
+      if (key) state.seen.add(key);
+      state.rows.push(row);
+      added += 1;
+    });
+    if (total !== null) state.total = total;
+    state.hasMore =
+      added > 0 &&
+      incomingRows.length >= PUBLIC_PAGE_SIZE &&
+      state.nextPage <= PUBLIC_MAX_PAGES &&
+      (state.total === null || state.rows.length < state.total);
+    return added;
+  }
 
-    const request = fetchAllPublicPages(`${apiUrl}/api/public/reviews/${encodeURIComponent(normalizedProductId)}`, storeDomain)
-      .catch((error) => {
-        REVIEW_LIST_CACHE.delete(cacheKey);
-        throw error;
-      });
-    REVIEW_LIST_CACHE.set(cacheKey, request);
-    return request;
+  function createPagedLoader(cacheMap, stateMap, endpointSegment) {
+    const getFirstPage = (apiUrl, storeDomain, productId) => {
+      const normalizedProductId = String(productId || '').trim();
+      if (!apiUrl || !storeDomain || !normalizedProductId) return Promise.resolve([]);
+      const cacheKey = reviewCacheKey(apiUrl, storeDomain, normalizedProductId);
+      if (cacheMap.has(cacheKey)) return cacheMap.get(cacheKey);
+
+      const baseUrl = `${apiUrl}/api/public/${endpointSegment}/${encodeURIComponent(normalizedProductId)}`;
+      const request = fetchPublicPage(baseUrl, storeDomain, 1)
+        .then((page) => {
+          const state = {
+            baseUrl,
+            storeDomain,
+            rows: [],
+            seen: new Set(),
+            total: page.total,
+            nextPage: 2,
+            hasMore: false,
+            inFlight: null,
+          };
+          appendUniqueRows(state, page.rows, page.total);
+          stateMap.set(cacheKey, state);
+          return state.rows.slice();
+        })
+        .catch((error) => {
+          cacheMap.delete(cacheKey);
+          stateMap.delete(cacheKey);
+          throw error;
+        });
+      cacheMap.set(cacheKey, request);
+      return request;
+    };
+
+    const loadMore = async (apiUrl, storeDomain, productId, options = {}) => {
+      const normalizedProductId = String(productId || '').trim();
+      if (!apiUrl || !storeDomain || !normalizedProductId) return [];
+      const cacheKey = reviewCacheKey(apiUrl, storeDomain, normalizedProductId);
+      const state = stateMap.get(cacheKey);
+      if (!state) return getFirstPage(apiUrl, storeDomain, normalizedProductId);
+      const targetCount = typeof options.targetCount === 'number' ? options.targetCount : Infinity;
+      const loadAll = Boolean(options.all);
+      if (!state.hasMore || (!loadAll && state.rows.length >= targetCount)) {
+        return state.rows.slice();
+      }
+      if (state.inFlight) {
+        await state.inFlight;
+        if (!state.hasMore || (!loadAll && state.rows.length >= targetCount)) {
+          return state.rows.slice();
+        }
+      }
+      const run = (async () => {
+        while (state.hasMore && state.nextPage <= PUBLIC_MAX_PAGES && (loadAll || state.rows.length < targetCount)) {
+          const pageNumber = state.nextPage;
+          state.nextPage += 1;
+          try {
+            const page = await fetchPublicPage(state.baseUrl, state.storeDomain, pageNumber);
+            appendUniqueRows(state, page.rows, page.total);
+          } catch {
+            state.hasMore = false;
+            break;
+          }
+          if (!loadAll && targetCount === Infinity) break;
+        }
+        cacheMap.set(cacheKey, Promise.resolve(state.rows.slice()));
+        return state.rows.slice();
+      })();
+      state.inFlight = run;
+      try {
+        return await run;
+      } finally {
+        if (state.inFlight === run) state.inFlight = null;
+      }
+    };
+
+    const getMeta = (apiUrl, storeDomain, productId) => {
+      const normalizedProductId = String(productId || '').trim();
+      if (!apiUrl || !storeDomain || !normalizedProductId) return { hasMore: false, total: null };
+      const state = stateMap.get(reviewCacheKey(apiUrl, storeDomain, normalizedProductId));
+      return state ? { hasMore: state.hasMore, total: state.total } : { hasMore: false, total: null };
+    };
+
+    return { getFirstPage, loadMore, getMeta };
+  }
+
+  const PUBLIC_REVIEWS_LOADER = createPagedLoader(REVIEW_LIST_CACHE, REVIEW_PAGE_STATE, 'reviews');
+  const PUBLIC_QNA_LOADER = createPagedLoader(QNA_LIST_CACHE, QNA_PAGE_STATE, 'qna');
+
+  function getPublicReviews(apiUrl, storeDomain, productId) {
+    return PUBLIC_REVIEWS_LOADER.getFirstPage(apiUrl, storeDomain, productId);
+  }
+
+  function loadMorePublicReviews(apiUrl, storeDomain, productId, options) {
+    return PUBLIC_REVIEWS_LOADER.loadMore(apiUrl, storeDomain, productId, options);
+  }
+
+  function getPublicReviewsMeta(apiUrl, storeDomain, productId) {
+    return PUBLIC_REVIEWS_LOADER.getMeta(apiUrl, storeDomain, productId);
   }
 
   function getPublicQuestions(apiUrl, storeDomain, productId) {
-    const normalizedProductId = String(productId || '').trim();
-    if (!apiUrl || !storeDomain || !normalizedProductId) return Promise.resolve([]);
-    const cacheKey = reviewCacheKey(apiUrl, storeDomain, normalizedProductId);
-    if (QNA_LIST_CACHE.has(cacheKey)) return QNA_LIST_CACHE.get(cacheKey);
+    return PUBLIC_QNA_LOADER.getFirstPage(apiUrl, storeDomain, productId);
+  }
 
-    const request = fetchAllPublicPages(`${apiUrl}/api/public/qna/${encodeURIComponent(normalizedProductId)}`, storeDomain)
-      .catch((error) => {
-        QNA_LIST_CACHE.delete(cacheKey);
-        throw error;
-      });
-    QNA_LIST_CACHE.set(cacheKey, request);
-    return request;
+  function loadMorePublicQuestions(apiUrl, storeDomain, productId, options) {
+    return PUBLIC_QNA_LOADER.loadMore(apiUrl, storeDomain, productId, options);
+  }
+
+  function getPublicQuestionsMeta(apiUrl, storeDomain, productId) {
+    return PUBLIC_QNA_LOADER.getMeta(apiUrl, storeDomain, productId);
   }
 
   function getReviewSummary(apiUrl, storeDomain, productId) {
@@ -1076,6 +1211,7 @@
         reviews: [],
         reviewsVersion: 0,
         summary: { avg: 0, count: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } },
+        highlights: null,
         page: 1,
         filterStar: 0,
         filterHasMedia: false,
@@ -1155,10 +1291,13 @@
         this.render();
       }
       try {
-        const [reviews, remoteSummary] = await Promise.all([
+        const [reviews, remoteSummary, remoteHighlights] = await Promise.all([
           getPublicReviews(this.apiUrl, this.storeDomain, this.productId),
           this.productId
             ? fetchJSON(`${this.apiUrl}/api/public/reviews/${encodeURIComponent(this.productId)}/summary`, this.storeDomain).catch(() => null)
+            : null,
+          this.productId
+            ? fetchJSON(`${this.apiUrl}/api/public/reviews/${encodeURIComponent(this.productId)}/highlights`, this.storeDomain).catch(() => null)
             : null,
         ]);
         const calculatedSummary = calculateReviewSummaryFromReviews(reviews);
@@ -1173,6 +1312,7 @@
         this.invalidateFilteredReviewsCache();
         this._lastMasonryColumns = getMasonryColumnCount(window.innerWidth || 1280);
         this.state.summary = summary || this.state.summary;
+        this.state.highlights = normalizeHighlights(remoteHighlights);
         this.renderReviewRegions();
       } catch {
         this.state.loading = false;
@@ -1267,7 +1407,12 @@
       }
     }
 
+    get reviewToken() {
+      return getUrlReviewToken();
+    }
+
     canOpenReviewForm() {
+      if (this.reviewToken) return true;
       if (this.shouldRequireLogin) return false;
       if (!requiresPurchaseIdentity(this.config)) return true;
       const eligibility = this.state.purchaseEligibility || {};
@@ -1275,20 +1420,22 @@
     }
 
     renderWriteAction() {
-      if (this.shouldRequireLogin) {
-        return `<a class="f1genz-sapo-review-btn--write f1genz-sapo-review-btn--login" href="${ACCOUNT_LOGIN_URL}" title="Đăng nhập tại /account">Đăng nhập để đánh giá</a>`;
-      }
+      if (!this.reviewToken) {
+        if (this.shouldRequireLogin) {
+          return `<a class="f1genz-sapo-review-btn--write f1genz-sapo-review-btn--login" href="${ACCOUNT_LOGIN_URL}" title="Đăng nhập tại /account">Đăng nhập để đánh giá</a>`;
+        }
 
-      if (requiresPurchaseIdentity(this.config)) {
-        if (!this.hasCustomerIdentity) {
-          return '<div class="f1genz-sapo-review-purchase-note">Kh\u00f4ng l\u1ea5y \u0111\u01b0\u1ee3c Email/S\u0110T t\u1eeb t\u00e0i kho\u1ea3n. Vui l\u00f2ng c\u1eadp nh\u1eadt th\u00f4ng tin t\u00e0i kho\u1ea3n tr\u01b0\u1edbc khi \u0111\u00e1nh gi\u00e1.</div>';
-        }
-        const eligibility = this.state.purchaseEligibility || {};
-        if (eligibility.loading || !eligibility.checked) {
-          return '<div class="f1genz-sapo-review-purchase-note">Đang xác minh mua hàng…</div>';
-        }
-        if (!eligibility.eligible) {
-          return '<div class="f1genz-sapo-review-purchase-note">Chỉ khách đã mua sản phẩm này mới có thể đánh giá.</div>';
+        if (requiresPurchaseIdentity(this.config)) {
+          if (!this.hasCustomerIdentity) {
+            return '<div class="f1genz-sapo-review-purchase-note">Kh\u00f4ng l\u1ea5y \u0111\u01b0\u1ee3c Email/S\u0110T t\u1eeb t\u00e0i kho\u1ea3n. Vui l\u00f2ng c\u1eadp nh\u1eadt th\u00f4ng tin t\u00e0i kho\u1ea3n tr\u01b0\u1edbc khi \u0111\u00e1nh gi\u00e1.</div>';
+          }
+          const eligibility = this.state.purchaseEligibility || {};
+          if (eligibility.loading || !eligibility.checked) {
+            return '<div class="f1genz-sapo-review-purchase-note">Đang xác minh mua hàng…</div>';
+          }
+          if (!eligibility.eligible) {
+            return '<div class="f1genz-sapo-review-purchase-note">Chỉ khách đã mua sản phẩm này mới có thể đánh giá.</div>';
+          }
         }
       }
 
@@ -1429,6 +1576,7 @@
         this.state.filterHasMedia = false;
         this.state.page = 1;
         this.renderReviewRegions({ summary: true, list: true, modal: false, lightbox: false });
+        if (this.state.filterStar > 0) this.ensureReviewsLoaded({ all: true });
         return;
       }
       if (filterMedia !== null) {
@@ -1436,18 +1584,21 @@
         this.state.filterStar = 0;
         this.state.page = 1;
         this.renderReviewRegions({ summary: true, list: true, modal: false, lightbox: false });
+        if (this.state.filterHasMedia) this.ensureReviewsLoaded({ all: true });
         return;
       }
 
       const action = actionNode.getAttribute('data-action');
       if (action === 'open-form') {
-        if (this.shouldRequireLogin) {
-          window.location.href = ACCOUNT_LOGIN_URL;
-          return;
-        }
-        if (requiresPurchaseIdentity(this.config) && !this.canOpenReviewForm()) {
-          this.refreshPurchaseEligibility({ force: true });
-          return;
+        if (!this.reviewToken) {
+          if (this.shouldRequireLogin) {
+            window.location.href = ACCOUNT_LOGIN_URL;
+            return;
+          }
+          if (requiresPurchaseIdentity(this.config) && !this.canOpenReviewForm()) {
+            this.refreshPurchaseEligibility({ force: true });
+            return;
+          }
         }
         this.openForm();
         return;
@@ -1475,11 +1626,13 @@
       }
       if (action === 'page-next') {
         this.state.page += 1;
+        this.ensureReviewsForCurrentPage();
         this.renderListRegion();
         return;
       }
       if (action === 'page-set') {
         this.state.page = Math.max(1, Number.parseInt(actionNode.getAttribute('data-page') || '1', 10));
+        this.ensureReviewsForCurrentPage();
         this.renderListRegion();
         return;
       }
@@ -1553,6 +1706,7 @@
         this.state.sortBy = target.value;
         this.state.page = 1;
         this.renderReviewRegions({ summary: true, list: true, modal: false, lightbox: false });
+        if (this.state.sortBy === 'oldest') this.ensureReviewsLoaded({ all: true });
         return;
       }
       if (target.id === 'f1genz-sapo-review-input-media') {
@@ -1616,13 +1770,15 @@
       } catch {
         this.config = normalizeWidgetConfig(this.config);
       }
-      if (this.shouldRequireLogin) {
-        window.location.href = ACCOUNT_LOGIN_URL;
-        return;
-      }
-      if (requiresPurchaseIdentity(this.config)) {
-        const eligible = await this.refreshPurchaseEligibility({ force: true });
-        if (!eligible) return;
+      if (!this.reviewToken) {
+        if (this.shouldRequireLogin) {
+          window.location.href = ACCOUNT_LOGIN_URL;
+          return;
+        }
+        if (requiresPurchaseIdentity(this.config)) {
+          const eligible = await this.refreshPurchaseEligibility({ force: true });
+          if (!eligible) return;
+        }
       }
       this.state.reviewDetailKey = '';
       this.state.formOpen = true;
@@ -1679,11 +1835,12 @@
       const verificationEmail = email || purchaseIdentity.email;
       const verificationPhone = phone || purchaseIdentity.phone;
 
-      if (this.shouldRequireLogin) {
+      const reviewToken = this.reviewToken;
+      if (!reviewToken && this.shouldRequireLogin) {
         window.location.href = ACCOUNT_LOGIN_URL;
         return;
       }
-      if (requiresPurchaseIdentity(this.config) && !this.canOpenReviewForm()) {
+      if (!reviewToken && requiresPurchaseIdentity(this.config) && !this.canOpenReviewForm()) {
         const eligible = await this.refreshPurchaseEligibility({ force: true });
         if (!eligible) {
           this.state.formError = 'Chỉ khách đã mua sản phẩm này mới có thể đánh giá.';
@@ -1760,7 +1917,7 @@
         return;
       }
 
-      if (requiresPurchaseIdentity(this.config) && !verificationEmail && !verificationPhone) {
+      if (!reviewToken && requiresPurchaseIdentity(this.config) && !verificationEmail && !verificationPhone) {
         this.state.formError = 'Vui l\u00f2ng nh\u1eadp Email ho\u1eb7c S\u1ed1 \u0111i\u1ec7n tho\u1ea1i \u0111\u1ec3 x\u00e1c minh mua h\u00e0ng';
         this.renderModalRegion();
         return;
@@ -1787,6 +1944,7 @@
             )
           : [];
         const payload = { rating: this.state.formRating, author };
+        if (reviewToken) payload.review_token = reviewToken;
         if (this.config.formTitleMode !== 'hidden' && title) payload.title = title;
         if (formContentMode !== 'hidden' && content) payload.content = content;
         if (formEmailMode !== 'hidden' && email) payload.email = email;
@@ -1844,12 +2002,35 @@
       return `<div class="f1genz-sapo-review-section">
         ${this.config.showTitle ? `<h2 class="f1genz-sapo-review-title">${escapeHTML(this.config.titleText)} (${Number(summary.count || 0)})</h2>` : ''}
         <div class="f1genz-sapo-review-summary"><div class="f1genz-sapo-review-summary__score"><span class="f1genz-sapo-review-summary__avg">${Number(summary.avg || 0).toFixed(1)}</span><div class="f1genz-sapo-review-summary__stars">${renderStars(this.config, summary.avg || 0, 16)}</div><span class="f1genz-sapo-review-summary__count">${Number(summary.count || 0)} đánh giá</span></div><div class="f1genz-sapo-review-summary__bars">${bars}</div></div>
+        ${renderHighlights(this.state.highlights)}
       </div><div class="f1genz-sapo-review-controls">
         ${filters}
         <div class="f1genz-sapo-review-controls__actions">
           ${this.config.showSort ? `<select class="f1genz-sapo-review-select" data-action="sort" aria-label="Sắp xếp đánh giá"><option value="newest" ${this.state.sortBy === 'newest' ? 'selected' : ''}>Mới nhất</option><option value="oldest" ${this.state.sortBy === 'oldest' ? 'selected' : ''}>Cũ nhất</option></select>` : ''}
           ${writeAction}
         </div></div>`;
+    }
+
+    async ensureReviewsLoaded(options = {}) {
+      const meta = getPublicReviewsMeta(this.apiUrl, this.storeDomain, this.productId);
+      if (!meta.hasMore) return;
+      try {
+        const reviews = await loadMorePublicReviews(this.apiUrl, this.storeDomain, this.productId, options);
+        this.state.reviews = Array.isArray(reviews)
+          ? reviews.map((review) => normalizeReview(review, this.config))
+          : [];
+        this.state.reviewsVersion += 1;
+        this.invalidateFilteredReviewsCache();
+        this.renderListRegion();
+      } catch {}
+    }
+
+    ensureReviewsForCurrentPage() {
+      const pageSize = normalizePageSize(this.config.reviewItemsPerPage, 5);
+      const needed = this.state.page * pageSize;
+      if (needed > this.state.reviews.length) {
+        this.ensureReviewsLoaded({ targetCount: needed });
+      }
     }
 
     renderReviewList() {
@@ -1860,7 +2041,11 @@
       }
 
       const pageSize = normalizePageSize(this.config.reviewItemsPerPage, 5);
-      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      const meta = getPublicReviewsMeta(this.apiUrl, this.storeDomain, this.productId);
+      const unfilteredCount = !this.state.filterStar && !this.state.filterHasMedia && meta.hasMore
+        ? Math.max(filtered.length, Number(meta.total || this.state.summary?.count || filtered.length))
+        : filtered.length;
+      const totalPages = Math.max(1, Math.ceil(unfilteredCount / pageSize));
       const currentPage = Math.min(this.state.page, totalPages);
       if (currentPage !== this.state.page) this.state.page = currentPage;
       const startIndex = (currentPage - 1) * pageSize;
@@ -1964,7 +2149,7 @@
               ${formEmailMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-email">Email${formEmailMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-email" name="email" autocomplete="email" spellcheck="false" maxlength="200" type="email" placeholder="email@gmail.com" value="${escapeHTML(draft.email)}"></div>` : ''}
             </div>
             ${formPhoneMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-phone">Số điện thoại${formPhoneMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-phone" name="phone" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="0987123456" value="${escapeHTML(draft.phone)}"></div>` : ''}
-            ${requiresPurchaseIdentity(this.config) ? `<div class="f1genz-sapo-review-form-hint">Ch\u1ec9 kh\u00e1ch \u0111\u00e3 mua s\u1ea3n ph\u1ea9m m\u1edbi c\u00f3 th\u1ec3 g\u1eedi \u0111\u00e1nh gi\u00e1. App s\u1ebd x\u00e1c minh b\u1eb1ng Email ho\u1eb7c S\u1ed1 \u0111i\u1ec7n tho\u1ea1i.</div>` : ''}
+            ${requiresPurchaseIdentity(this.config) && !this.reviewToken ? `<div class="f1genz-sapo-review-form-hint">Ch\u1ec9 kh\u00e1ch \u0111\u00e3 mua s\u1ea3n ph\u1ea9m m\u1edbi c\u00f3 th\u1ec3 g\u1eedi \u0111\u00e1nh gi\u00e1. App s\u1ebd x\u00e1c minh b\u1eb1ng Email ho\u1eb7c S\u1ed1 \u0111i\u1ec7n tho\u1ea1i.</div>` : ''}
             ${this.config.allowVideo ? `<div class="f1genz-sapo-review-form-group f1genz-sapo-review-video-link"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-video-url">Link YouTube/Vimeo</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-video-url" name="videoUrl" inputmode="url" spellcheck="false" maxlength="2000" placeholder="https://youtube.com/watch?v=... hoặc https://vimeo.com/..." value="${escapeHTML(draft.videoUrl)}"><div class="f1genz-sapo-review-form-hint">Dán link HTTPS nếu không upload video file.</div></div>` : ''}
             ${(this.config.allowImage || this.config.allowVideo) ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-media">Đính kèm ${this.config.allowImage && this.config.allowVideo ? 'Ảnh/Video' : this.config.allowImage ? 'Ảnh' : 'Video'}</label><div class="f1genz-sapo-review-form-hint">Tối đa 5 tệp. Ảnh tối đa 5MB (tự nén khi cần), video tối đa 2MB.</div><div class="f1genz-sapo-review-file-wrap"><input id="f1genz-sapo-review-input-media" class="f1genz-sapo-review-file-input" type="file" multiple accept="${accept.join(',')}" hidden tabindex="-1" aria-hidden="true" style="display:none!important;position:absolute;width:0;height:0;opacity:0;pointer-events:none"><label for="f1genz-sapo-review-input-media" class="f1genz-sapo-review-btn--outline f1genz-sapo-review-file-trigger">Chọn tệp…</label><span class="f1genz-sapo-review-file-note">${this.state.formFiles.length ? `${this.state.formFiles.length} tệp đã chọn` : 'Chưa chọn tệp nào'}</span></div>
               ${this.state.formFiles.length ? `<div class="f1genz-sapo-review-file-preview">
@@ -2090,17 +2275,33 @@
       }
       if (action === 'page-next') {
         this.state.page += 1;
+        this.ensureQuestionsForCurrentPage();
         this.render();
         return;
       }
       if (action === 'page-set') {
         this.state.page = Math.max(1, Number.parseInt(actionNode.getAttribute('data-page') || '1', 10));
+        this.ensureQuestionsForCurrentPage();
         this.render();
         return;
       }
       if (action === 'submit-form') {
         this.submitForm();
       }
+    }
+
+    async ensureQuestionsForCurrentPage() {
+      const meta = getPublicQuestionsMeta(this.apiUrl, this.storeDomain, this.productId);
+      if (!meta.hasMore) return;
+      const pageSize = normalizePageSize(this.config.qnaItemsPerPage, 5);
+      const needed = this.state.page * pageSize;
+      if (needed <= this.state.questions.length) return;
+      try {
+        const questions = await loadMorePublicQuestions(this.apiUrl, this.storeDomain, this.productId, { targetCount: needed });
+        this.state.questions = Array.isArray(questions) ? questions : [];
+        this.state.summary = calculateQnaSummaryFromQuestions(this.state.questions);
+        this.render();
+      } catch {}
     }
 
     async openForm() {
@@ -2794,7 +2995,7 @@
     '[class~="quick-view-product"]',
   ].join(', ');
   const F1GENZ_ELEMENT_SELECTOR =
-    'f1genz-reviews-panel, f1genz-qna-panel, f1genz-reviews, f1genz-rating-badge, f1genz-product-schema';
+    'f1genz-reviews-panel, f1genz-qna-panel, f1genz-reviews, f1genz-rating-badge, f1genz-product-schema, f1genz-curated-slider';
   const F1GENZ_RUNTIME_OWNED_SELECTOR = '[data-f1genz-runtime-owned]';
 
   function normalizeNumericId(value) {
@@ -2813,7 +3014,10 @@
     if (configured) return configured;
 
     const existing = document.querySelector(`${F1GENZ_ELEMENT_SELECTOR}[storeDomain]`);
-    return existing ? String(existing.getAttribute('storeDomain') || '').trim() : '';
+    const fromElement = existing ? String(existing.getAttribute('storeDomain') || '').trim() : '';
+    if (fromElement) return fromElement;
+
+    return String(readScriptParam('storeDomain') || '').trim();
   }
 
   function findPageProductId() {
@@ -3024,12 +3228,38 @@
     return quickviews;
   }
 
+  function mountCuratedSlider(widget) {
+    if (!(widget instanceof Element)) return null;
+    if (widget.closest('[data-f1genz-runtime-owned]')) return null;
+    const parent = widget.parentElement;
+    if (!parent) return null;
+    for (let node = widget.nextElementSibling; node; node = node.nextElementSibling) {
+      if (node.matches('f1genz-curated-slider')) return null;
+      if (!node.matches(F1GENZ_RUNTIME_OWNED_SELECTOR)) break;
+    }
+    const slider = document.createElement('f1genz-curated-slider');
+    ['product-id', 'storeDomain', 'count'].forEach((name) => {
+      const value = widget.getAttribute(name);
+      if (value) slider.setAttribute(name, value);
+    });
+    slider.setAttribute('data-f1genz-runtime-owned', '');
+    parent.insertBefore(slider, widget.nextSibling);
+    return slider;
+  }
+
   function scan(root = document, options = {}) {
     const mounted = [];
     collectQuickviews(root).forEach((quickview) => {
       const badge = mountQuickview(quickview, options);
       if (badge) mounted.push(badge);
     });
+    if (!document.querySelector('f1genz-curated-slider:not([data-f1genz-runtime-owned])')) {
+      const scope = root instanceof Element ? root : document;
+      scope.querySelectorAll('f1genz-reviews').forEach((widget) => {
+        const slider = mountCuratedSlider(widget);
+        if (slider) mounted.push(slider);
+      });
+    }
     return mounted;
   }
 
@@ -3162,6 +3392,8 @@
       formatSafeRichText,
       buildProductSchema,
       getPublicReviews,
+      loadMorePublicReviews,
+      getPublicReviewsMeta,
       getPublicQuestions,
       getWidgetConfig,
       defaultConfig: DEFAULT_CONFIG,
@@ -3179,4 +3411,254 @@
 
   mountProductSchemaIfMissing();
   document.addEventListener('DOMContentLoaded', mountProductSchemaIfMissing, { once: true });
+
+  // ── Social proof popup + review-request token (opt-in, defaults OFF server-side) ──
+  (() => {
+    if (window.__f1genzSapoSocialProofBooted) return;
+    window.__f1genzSapoSocialProofBooted = true;
+    const SP_WIDGET_SELECTOR = 'f1genz-reviews-panel, f1genz-qna-panel, f1genz-reviews, f1genz-rating-badge, f1genz-product-schema, f1genz-curated-slider';
+    const esc = (value) =>
+      String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+    const timeAgo = (ts) => {
+      const diff = Math.max(0, Date.now() - Number(ts || 0));
+      const minutes = Math.floor(diff / 60000);
+      if (minutes < 60) return `${Math.max(1, minutes)} phút trước`;
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return `${hours} giờ trước`;
+      const days = Math.floor(hours / 24);
+      if (days < 30) return `${days} ngày trước`;
+      return `${Math.floor(days / 30)} tháng trước`;
+    };
+    const isCheckoutLike = () => /\/(cart|checkout|checkouts|thanh-toan|gio-hang|ban-be)(\/|$|\?)/i.test(window.location.pathname);
+    const stars = (rating) => '★★★★★'.slice(0, Math.max(1, Math.min(5, Math.round(rating || 5))));
+    const popupApiBase = () => {
+      const direct = normalizeApiUrl((readRuntimeConfigObject() || {}).apiUrl);
+      if (direct) return direct;
+      const el = document.querySelector(`${SP_WIDGET_SELECTOR}[data-api-url]`);
+      if (el) {
+        const fromAttr = normalizeApiUrl(el.getAttribute('data-api-url'));
+        if (fromAttr) return fromAttr;
+      }
+      const resolved = resolveRuntimeApiUrl();
+      if (resolved) return resolved;
+      return '';
+    };
+    const popupStoreDomain = () => {
+      const fromCfg = String((readRuntimeConfigObject() || {}).storeDomain || '').trim();
+      if (fromCfg) return fromCfg;
+      const el = document.querySelector(`${SP_WIDGET_SELECTOR}[storeDomain]`);
+      if (el) {
+        const attr = String(el.getAttribute('storeDomain') || '').trim();
+        if (attr) return attr;
+      }
+      const fromScript = String(readScriptParam('storeDomain') || '').trim();
+      if (fromScript) return fromScript;
+      return window.location.hostname;
+    };
+
+    // Review-request token: product URL ?f1genz_review_token=..&f1genz_write=1 opens the write form;
+    // F1GReviewsElement attaches review_token directly on submit.
+    const reviewToken = getUrlReviewToken();
+    if (reviewToken && new URLSearchParams(window.location.search).get('f1genz_write') === '1') {
+      let tries = 0;
+      const openTimer = window.setInterval(() => {
+        tries += 1;
+        const widget = document.querySelector('f1genz-reviews, f1genz-reviews-panel');
+        const trigger = widget && widget.querySelector('[data-action="open-form"]');
+        if (trigger) {
+          trigger.click();
+          window.clearInterval(openTimer);
+        } else if (tries > 40) {
+          window.clearInterval(openTimer);
+        }
+      }, 500);
+    }
+
+    const SP_HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+    const SP_POSITIONS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
+    const spInt = (value, min, max, fallback) => {
+      const num = Number(value);
+      return Number.isInteger(num) && num >= min && num <= max ? num : fallback;
+    };
+    const spHex = (value, fallback) => (typeof value === 'string' && SP_HEX_RE.test(value.trim()) ? value.trim() : fallback);
+    const spBool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
+    const readPopupSettings = (sp) => ({
+      position: SP_POSITIONS.includes(sp.position) ? sp.position : 'bottom-left',
+      initialDelayMs: spInt(sp.initial_delay_sec, 0, 60, 2) * 1000,
+      displayMs: spInt(sp.display_duration_sec, 3, 30, 6) * 1000,
+      intervalMs: spInt(sp.interval_sec, 5, 120, 10) * 1000,
+      animationMs: spInt(sp.animation_ms, 150, 1000, 300),
+      maxPerSession: spInt(sp.max_per_session, 1, 20, 3),
+      minRating: spInt(sp.min_rating, 1, 5, 4),
+      showImage: spBool(sp.show_image, true),
+      imageSource: sp.image_source === 'review' ? 'review' : 'product',
+      linkToProduct: spBool(sp.link_to_product, true),
+      showVerified: spBool(sp.show_verified, true),
+      showExcerpt: spBool(sp.show_excerpt, true),
+      showTime: spBool(sp.show_time, true),
+      offsetY: spInt(sp.offset_y, 0, 160, 16),
+      bg: spHex(sp.bg_color, '#ffffff'),
+      text: spHex(sp.text_color, '#1a1a1a'),
+      muted: spHex(sp.muted_color, '#6b7280'),
+      star: spHex(sp.star_color, '#f59e0b'),
+      border: spHex(sp.border_color, '#e5e7eb'),
+      radius: spInt(sp.radius, 0, 24, 12),
+      showOnMobile: spBool(sp.show_on_mobile, true),
+    });
+    const popupImageUrl = (item, settings) => {
+      if (!settings.showImage) return '';
+      const first = settings.imageSource === 'review' ? item.review_image : item.product_image;
+      const second = settings.imageSource === 'review' ? item.product_image : item.review_image;
+      const url = String(first || second || '');
+      return /^https:\/\//i.test(url) ? url : '';
+    };
+    const popupProductHref = (item) => (item.product_handle ? `/${encodeURIComponent(String(item.product_handle))}` : '');
+
+    const bootPopup = async () => {
+      if (isCheckoutLike()) return;
+      const api = popupApiBase();
+      const storeDomain = popupStoreDomain();
+      if (!api || !storeDomain) return;
+      let config;
+      try {
+        config = await getWidgetConfig(api, storeDomain);
+      } catch {
+        return;
+      }
+      const sp = (config && config.social_proof) || null;
+      if (!sp || sp.enabled !== true) return;
+      const settings = readPopupSettings(sp);
+      let items;
+      try {
+        const res = await fetch(`${api}/api/public/reviews/popup-feed?storeDomain=${encodeURIComponent(storeDomain)}`);
+        const json = await res.json();
+        const data = json && typeof json === 'object' && 'data' in json ? json.data : json;
+        items = data && Array.isArray(data.items) ? data.items : [];
+      } catch {
+        return;
+      }
+      items = items.filter((item) => Number(item.rating) >= settings.minRating);
+      if (!items.length) return;
+
+      const KEY = 'f1genz_sapo_social_proof';
+      let state;
+      try {
+        state = JSON.parse(sessionStorage.getItem(KEY) || '{}');
+      } catch {
+        state = {};
+      }
+      state = typeof state === 'object' && state ? state : {};
+      if (state.dismissed) return;
+      state.shown = Math.min(settings.maxPerSession, Math.floor(Number(state.shown) || 0));
+      if (state.shown >= settings.maxPerSession) return;
+
+      const root = document.createElement('div');
+      root.className = `f1genz-sp-root f1genz-sp-root--${settings.position}${settings.showOnMobile ? '' : ' f1genz-sp-root--hide-mobile'}`;
+      root.style.setProperty('--f1sp-offset-y', `${settings.offsetY}px`);
+      root.style.setProperty('--f1sp-bg', settings.bg);
+      root.style.setProperty('--f1sp-text', settings.text);
+      root.style.setProperty('--f1sp-muted', settings.muted);
+      root.style.setProperty('--f1sp-star', settings.star);
+      root.style.setProperty('--f1sp-border', settings.border);
+      root.style.setProperty('--f1sp-radius', `${settings.radius}px`);
+      root.style.setProperty('--f1sp-anim', `${settings.animationMs}ms`);
+      root.style.setProperty('--f1sp-dur', `${settings.displayMs}ms`);
+      document.body.appendChild(root);
+
+      let nextTimer = 0;
+      const persist = () => {
+        try {
+          sessionStorage.setItem(KEY, JSON.stringify(state));
+        } catch {}
+      };
+      const scheduleNext = (delay) => {
+        window.clearTimeout(nextTimer);
+        if (state.dismissed || state.shown >= settings.maxPerSession) return;
+        nextTimer = window.setTimeout(show, delay);
+      };
+
+      function show() {
+        if (state.dismissed || state.shown >= settings.maxPerSession) return;
+        const item = items[state.shown % items.length];
+        const imageUrl = popupImageUrl(item, settings);
+        const href = settings.linkToProduct ? popupProductHref(item) : '';
+        const thumb = imageUrl ? `<img class="f1genz-sp-thumb" src="${esc(imageUrl)}" alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
+        const thumbBlock = thumb && href ? `<a class="f1genz-sp-link" href="${esc(href)}" tabindex="-1" aria-hidden="true">${thumb}</a>` : thumb;
+        const productName = `<strong>${esc(item.product_title)}</strong>`;
+        const productBlock = href ? `<a class="f1genz-sp-link" href="${esc(href)}">${productName}</a>` : productName;
+        const verified = settings.showVerified && item.verified ? '<span class="f1genz-sp-verified">✓ Đã mua hàng</span>' : '';
+        const card = document.createElement('div');
+        card.className = 'f1genz-sp-popup';
+        card.setAttribute('role', 'status');
+        card.innerHTML = `
+          <button type="button" class="f1genz-sp-close" aria-label="Đóng thông báo">×</button>
+          <div class="f1genz-sp-inner">
+            ${thumbBlock}
+            <div class="f1genz-sp-content">
+              <div class="f1genz-sp-head">
+                <div class="f1genz-sp-stars">${esc(stars(item.rating))}</div>
+                ${verified}
+              </div>
+              <div class="f1genz-sp-body"><strong>${esc(item.author)}</strong> đánh giá ${productBlock}</div>
+              ${settings.showExcerpt && item.excerpt ? `<div class="f1genz-sp-excerpt">“${esc(item.excerpt)}”</div>` : ''}
+              ${settings.showTime && item.created_at ? `<div class="f1genz-sp-time">${esc(timeAgo(item.created_at))}</div>` : ''}
+            </div>
+          </div>
+          <div class="f1genz-sp-progress" aria-hidden="true"></div>`;
+        const thumbEl = card.querySelector('.f1genz-sp-thumb');
+        if (thumbEl) {
+          thumbEl.addEventListener('error', () => {
+            const parent = thumbEl.parentElement;
+            if (parent && parent.classList.contains('f1genz-sp-link')) parent.remove();
+            else thumbEl.remove();
+          });
+        }
+
+        let hideTimer = 0;
+        let removeTimer = 0;
+        let startedAt = Date.now();
+        let remaining = settings.displayMs;
+        const hide = () => {
+          card.classList.remove('f1genz-sp-popup--visible');
+          removeTimer = window.setTimeout(() => {
+            card.remove();
+            scheduleNext(settings.intervalMs);
+          }, settings.animationMs + 50);
+        };
+        const armHide = (ms) => {
+          window.clearTimeout(hideTimer);
+          startedAt = Date.now();
+          hideTimer = window.setTimeout(hide, ms);
+        };
+        card.addEventListener('mouseenter', () => {
+          if (!hideTimer) return;
+          window.clearTimeout(hideTimer);
+          hideTimer = 0;
+          remaining = Math.max(1200, remaining - (Date.now() - startedAt));
+        });
+        card.addEventListener('mouseleave', () => {
+          if (state.dismissed || hideTimer || removeTimer) return;
+          armHide(remaining);
+        });
+        card.querySelector('.f1genz-sp-close').addEventListener('click', () => {
+          state.dismissed = true;
+          window.clearTimeout(hideTimer);
+          window.clearTimeout(removeTimer);
+          window.clearTimeout(nextTimer);
+          persist();
+          card.remove();
+        });
+        root.appendChild(card);
+        requestAnimationFrame(() => card.classList.add('f1genz-sp-popup--visible'));
+        state.shown += 1;
+        persist();
+        armHide(settings.displayMs);
+      }
+
+      scheduleNext(settings.initialDelayMs);
+    };
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootPopup, { once: true });
+    else bootPopup();
+  })();
 })();

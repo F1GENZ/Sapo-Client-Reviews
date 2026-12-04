@@ -31,7 +31,7 @@ const THEME_SCHEMA = path.join(REPO_ROOT, "storefront", "theme", "f1genz-product
 const SERVER_WIDGET_CONFIG = path.join(REPO_ROOT, "src", "review", "interfaces", "widget-config.interface.ts");
 const FIXTURES = path.join(__dirname, "fixtures");
 const ARTIFACTS = artifactsDir(__dirname, "storefront");
-const BUDGET = { js: 30 * 1024, css: 8 * 1024 };
+const BUDGET = { js: 36 * 1024, css: 8 * 1024 };
 
 const NOW = Date.now();
 const review = (id, over = {}) => ({
@@ -304,6 +304,49 @@ async function main() {
       }
     });
 
+    await check("B9", "the curated slider mounts itself right after the reviews widget with no theme edit", async () => {
+      const api = publicApi();
+      const { context, page, tracked } = await open(api, {
+        file: "index.html",
+        ready: ".f1genz-sapo-review-slider__item",
+      });
+      try {
+        const count = await page.$$eval("f1genz-curated-slider", (nodes) => nodes.length);
+        assert.equal(count, 1, "exactly one slider element after injection");
+        const injected = await page.$eval("f1genz-curated-slider", (node) => ({
+          previousTag: node.previousElementSibling ? node.previousElementSibling.tagName.toLowerCase() : "",
+          owned: node.hasAttribute("data-f1genz-runtime-owned"),
+          productId: node.getAttribute("product-id"),
+        }));
+        assert.equal(injected.previousTag, "f1genz-reviews", "the slider sits right after the widget");
+        assert.ok(injected.owned, "the injected slider is runtime-owned so the observer never rescans it");
+        assert.equal(injected.productId, "1074668505", "the product id travels with the injection");
+        assert.equal(api.calls.sliderLists.length, 1, "the injected slider fetches the slider feed once");
+        assert.deepEqual(tracked.errors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
+    await check("B10", "a slider pasted by hand is never duplicated or re-injected", async () => {
+      const api = publicApi();
+      const { context, page, tracked } = await open(api, {
+        file: "slider.html",
+        ready: ".f1genz-sapo-review-slider__item",
+      });
+      try {
+        await sleep(400);
+        const count = await page.$$eval("f1genz-curated-slider", (nodes) => nodes.length);
+        assert.equal(count, 1, "the hand-pasted slider stays the only one");
+        const owned = await page.$eval("f1genz-curated-slider", (node) => node.hasAttribute("data-f1genz-runtime-owned"));
+        assert.equal(owned, false, "the hand-pasted slider keeps its own identity");
+        assert.equal(api.calls.sliderLists.length, 1, "no double fetch");
+        assert.deepEqual(tracked.errors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
     await check("B3", "theme snippets follow the .bwt dialect (include, only the escape filter, guarded scalar metafields)", async () => {
       const stripComments = (source) => source.replace(/\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}/g, "");
       for (const file of [THEME_SNIPPET, THEME_SCHEMA]) {
@@ -413,15 +456,18 @@ async function main() {
         await context.close();
       }
     });
-    await check("R3", "a 120-review catalogue is fetched across pages and reported with the server summary", async () => {
+    await check("R3", "a 120-review catalogue loads page 1 at boot, reports the server summary, and fetches the rest when the filter needs them", async () => {
       const many = Array.from({ length: 120 }, (_, i) => review(1000 + i, { rating: (i % 5) + 1 }));
       const api = publicApi({ reviews: many });
       const { context, page } = await open(api);
       try {
-        const pages = api.calls.reviewLists.map((c) => Number(new URLSearchParams(c.search).get("page")));
-        assert.deepEqual(pages.slice(0, 3), [1, 2, 3], `pages requested: ${pages.join(",")}`);
+        const pages = () => api.calls.reviewLists.map((c) => Number(new URLSearchParams(c.search).get("page")));
+        assert.deepEqual(pages(), [1], `boot fetched pages ${pages().join(",")}; only page 1 loads eagerly since a2502d6`);
         assert.equal((await text(page, ".f1genz-sapo-review-summary__count"))[0], "120 đánh giá");
         assert.equal((await text(page, ".f1genz-sapo-review-card")).length, 5);
+        await page.click('.f1genz-sapo-review-pill[data-filter-star="5"]');
+        assert.ok(await waitUntil(() => pages().includes(3)), `the star filter did not pull the remaining pages: ${pages().join(",")}`);
+        assert.deepEqual(pages().slice(0, 3), [1, 2, 3], `pages requested: ${pages().join(",")}`);
       } finally {
         await context.close();
       }

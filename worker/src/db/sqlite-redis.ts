@@ -22,10 +22,21 @@ export type RedisServiceContract = Pick<
   | 'ping'
 >;
 
+const VOLATILE_KEY_PREFIXES = ['lock:', 'rate:', 'popup-feed:', 'hl-probe:'] as const;
+const MAX_VOLATILE_ENTRIES = 2_000;
+const SQLITE_PURGE_INTERVAL_MS = 5 * 60_000;
+
+type MemoryEntry = {
+  value: string;
+  expiresAt: number | null;
+};
+
 export class SqliteRedisService implements RedisServiceContract {
   readonly isMemoryMode = false;
   readonly isConfigured = true;
   readonly keyPrefix: string;
+  private readonly memory = new Map<string, MemoryEntry>();
+  private lastPurgeAt = 0;
 
   constructor(
     private readonly sql: SqlStorageLike,
@@ -43,11 +54,49 @@ export class SqliteRedisService implements RedisServiceContract {
     return this.namespaced(key);
   }
 
-  async onModuleDestroy(): Promise<void> {
-    // No-op for SQLite-backed store
+  private isVolatileKey(key: string): boolean {
+    const normalized = key.replace(/^:+/, '');
+    return VOLATILE_KEY_PREFIXES.some((prefix) => normalized.startsWith(prefix));
   }
 
-  private purgeExpired(nowMs: number): void {
+  async onModuleDestroy(): Promise<void> {
+    this.memory.clear();
+  }
+
+  private purgeMemory(nowMs: number): void {
+    for (const [k, entry] of this.memory.entries()) {
+      if (entry.expiresAt !== null && entry.expiresAt <= nowMs) {
+        this.memory.delete(k);
+      }
+    }
+  }
+
+  private readMemory(fullKey: string): string | null {
+    const entry = this.memory.get(fullKey);
+    if (!entry) return null;
+    if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) {
+      this.memory.delete(fullKey);
+      return null;
+    }
+    return entry.value;
+  }
+
+  private writeMemory(fullKey: string, value: string, ttlSeconds?: number): void {
+    const now = Date.now();
+    if (this.memory.size >= MAX_VOLATILE_ENTRIES && !this.memory.has(fullKey)) {
+      this.purgeMemory(now);
+      if (this.memory.size >= MAX_VOLATILE_ENTRIES) {
+        const oldest = this.memory.keys().next().value;
+        if (oldest !== undefined) this.memory.delete(oldest);
+      }
+    }
+    const expiresAt = ttlSeconds && ttlSeconds > 0 ? now + Math.floor(ttlSeconds) * 1000 : null;
+    this.memory.set(fullKey, { value, expiresAt });
+  }
+
+  private purgeExpired(nowMs: number, force = false): void {
+    if (!force && nowMs - this.lastPurgeAt < SQLITE_PURGE_INTERVAL_MS) return;
+    this.lastPurgeAt = nowMs;
     this.sql.exec('DELETE FROM "Ephemeral" WHERE "expiresAt" IS NOT NULL AND "expiresAt" <= ?', nowMs);
   }
 
@@ -68,7 +117,7 @@ export class SqliteRedisService implements RedisServiceContract {
   private writeEntry(fullKey: string, value: string, ttlSeconds?: number): void {
     const expiresAt = ttlSeconds && ttlSeconds > 0 ? Date.now() + Math.floor(ttlSeconds) * 1000 : null;
     this.sql.exec(
-      'INSERT OR REPLACE INTO "Ephemeral" ("key", "value", "expiresAt") VALUES (?, ?, ?)',
+      'INSERT INTO "Ephemeral" ("key", "value", "expiresAt") VALUES (?, ?, ?) ON CONFLICT("key") DO UPDATE SET "value" = excluded."value", "expiresAt" = excluded."expiresAt"',
       fullKey,
       value,
       expiresAt,
@@ -89,7 +138,8 @@ export class SqliteRedisService implements RedisServiceContract {
   }
 
   async get<T = unknown>(key: string): Promise<T | null> {
-    const raw = this.readEntry(this.buildKey(key));
+    const fullKey = this.buildKey(key);
+    const raw = this.isVolatileKey(key) ? this.readMemory(fullKey) : this.readEntry(fullKey);
     if (raw === null) return null;
     try {
       return JSON.parse(raw) as T;
@@ -100,15 +150,26 @@ export class SqliteRedisService implements RedisServiceContract {
 
   async set(key: string, value: unknown, ttlSeconds?: number): Promise<void> {
     const payload = typeof value === 'string' ? value : JSON.stringify(value);
-    this.writeEntry(this.buildKey(key), payload, ttlSeconds);
+    const fullKey = this.buildKey(key);
+    if (this.isVolatileKey(key)) {
+      this.writeMemory(fullKey, payload, ttlSeconds);
+      return;
+    }
+    this.writeEntry(fullKey, payload, ttlSeconds);
   }
 
   async setNx(key: string, value: unknown, ttlSeconds: number): Promise<boolean> {
     const fullKey = this.buildKey(key);
+    const safeTtl = Math.max(1, Math.floor(ttlSeconds));
+    const payload = typeof value === 'string' ? value : JSON.stringify(value);
+    if (this.isVolatileKey(key)) {
+      if (this.readMemory(fullKey) !== null) return false;
+      this.writeMemory(fullKey, payload, safeTtl);
+      return true;
+    }
     this.purgeExpired(Date.now());
     if (this.readEntry(fullKey) !== null) return false;
-    const payload = typeof value === 'string' ? value : JSON.stringify(value);
-    this.writeEntry(fullKey, payload, Math.max(1, Math.floor(ttlSeconds)));
+    this.writeEntry(fullKey, payload, safeTtl);
     return true;
   }
 
@@ -116,8 +177,17 @@ export class SqliteRedisService implements RedisServiceContract {
     let deleted = 0;
     for (const k of keys) {
       const fullKey = this.buildKey(k);
-      if (this.readEntry(fullKey) !== null) deleted += 1;
-      this.sql.exec('DELETE FROM "Ephemeral" WHERE "key" = ?', fullKey);
+      if (this.isVolatileKey(k)) {
+        if (this.readMemory(fullKey) !== null) {
+          this.memory.delete(fullKey);
+          deleted += 1;
+        }
+        continue;
+      }
+      if (this.readEntry(fullKey) !== null) {
+        this.sql.exec('DELETE FROM "Ephemeral" WHERE "key" = ?', fullKey);
+        deleted += 1;
+      }
     }
     return deleted;
   }
@@ -129,9 +199,14 @@ export class SqliteRedisService implements RedisServiceContract {
 
   async getDel<T = unknown>(key: string): Promise<T | null> {
     const fullKey = this.buildKey(key);
-    const raw = this.readEntry(fullKey);
+    const volatile = this.isVolatileKey(key);
+    const raw = volatile ? this.readMemory(fullKey) : this.readEntry(fullKey);
     if (raw === null) return null;
-    this.sql.exec('DELETE FROM "Ephemeral" WHERE "key" = ?', fullKey);
+    if (volatile) {
+      this.memory.delete(fullKey);
+    } else {
+      this.sql.exec('DELETE FROM "Ephemeral" WHERE "key" = ?', fullKey);
+    }
     try {
       return JSON.parse(raw) as T;
     } catch {
@@ -145,9 +220,14 @@ export class SqliteRedisService implements RedisServiceContract {
 
   async compareAndDel(key: string, expected: string): Promise<boolean> {
     const fullKey = this.buildKey(key);
-    const raw = this.readEntry(fullKey);
+    const volatile = this.isVolatileKey(key);
+    const raw = volatile ? this.readMemory(fullKey) : this.readEntry(fullKey);
     if (raw !== expected) return false;
-    this.sql.exec('DELETE FROM "Ephemeral" WHERE "key" = ?', fullKey);
+    if (volatile) {
+      this.memory.delete(fullKey);
+    } else {
+      this.sql.exec('DELETE FROM "Ephemeral" WHERE "key" = ?', fullKey);
+    }
     return true;
   }
 
@@ -163,11 +243,30 @@ export class SqliteRedisService implements RedisServiceContract {
 
   async incr(key: string, ttlSeconds?: number): Promise<number> {
     const fullKey = this.buildKey(key);
+    const now = Date.now();
+    if (this.isVolatileKey(key)) {
+      const existing = this.memory.get(fullKey);
+      const active = existing && (existing.expiresAt === null || existing.expiresAt > now);
+      const next = active ? (Number(existing.value) || 0) + 1 : 1;
+      const expiresAt = active
+        ? existing.expiresAt
+        : ttlSeconds && ttlSeconds > 0
+          ? now + Math.floor(ttlSeconds) * 1000
+          : null;
+      if (!active && this.memory.size >= MAX_VOLATILE_ENTRIES && !this.memory.has(fullKey)) {
+        this.purgeMemory(now);
+        if (this.memory.size >= MAX_VOLATILE_ENTRIES) {
+          const oldest = this.memory.keys().next().value;
+          if (oldest !== undefined) this.memory.delete(oldest);
+        }
+      }
+      this.memory.set(fullKey, { value: String(next), expiresAt });
+      return next;
+    }
     const rows = this.sql
       .exec('SELECT "value", "expiresAt" FROM "Ephemeral" WHERE "key" = ?', fullKey)
       .toArray();
     const row = rows[0];
-    const now = Date.now();
     const active =
       row && (row.expiresAt === null || row.expiresAt === undefined || Number(row.expiresAt) > now);
     const next = active ? (Number(row.value) || 0) + 1 : 1;
@@ -177,7 +276,7 @@ export class SqliteRedisService implements RedisServiceContract {
         ? now + Math.floor(ttlSeconds) * 1000
         : null;
     this.sql.exec(
-      'INSERT OR REPLACE INTO "Ephemeral" ("key", "value", "expiresAt") VALUES (?, ?, ?)',
+      'INSERT INTO "Ephemeral" ("key", "value", "expiresAt") VALUES (?, ?, ?) ON CONFLICT("key") DO UPDATE SET "value" = excluded."value", "expiresAt" = excluded."expiresAt"',
       fullKey,
       String(next),
       expiresAt,
@@ -188,6 +287,16 @@ export class SqliteRedisService implements RedisServiceContract {
   async ttl(key: string): Promise<number> {
     const fullKey = this.buildKey(key);
     const now = Date.now();
+    if (this.isVolatileKey(key)) {
+      const entry = this.memory.get(fullKey);
+      if (!entry) return -2;
+      if (entry.expiresAt === null) return -1;
+      if (entry.expiresAt <= now) {
+        this.memory.delete(fullKey);
+        return -2;
+      }
+      return Math.max(0, Math.ceil((entry.expiresAt - now) / 1000));
+    }
     const rows = this.sql
       .exec('SELECT "expiresAt" FROM "Ephemeral" WHERE "key" = ?', fullKey)
       .toArray();
@@ -203,17 +312,29 @@ export class SqliteRedisService implements RedisServiceContract {
   }
 
   async scanKeys(pattern: string): Promise<string[]> {
-    this.purgeExpired(Date.now());
+    const now = Date.now();
+    this.purgeMemory(now);
+    this.purgeExpired(now);
     const fullPattern = this.buildKey(pattern);
     const prefixWithColon = `${this.prefix}:`;
     const escaped = fullPattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
     const regex = new RegExp(`^${escaped}$`);
+    const matched = new Set<string>();
+    for (const k of this.memory.keys()) {
+      if (regex.test(k)) {
+        matched.add(k.startsWith(prefixWithColon) ? k.slice(prefixWithColon.length) : k);
+      }
+    }
     const rows = this.sql
-      .exec('SELECT "key" FROM "Ephemeral" WHERE "key" LIKE ?', `${prefixWithColon}%`)
+      .exec('SELECT "key", "expiresAt" FROM "Ephemeral" WHERE "key" LIKE ?', `${prefixWithColon}%`)
       .toArray();
-    return rows
-      .map((r) => String(r.key))
-      .filter((k) => regex.test(k))
-      .map((k) => (k.startsWith(prefixWithColon) ? k.slice(prefixWithColon.length) : k));
+    for (const r of rows) {
+      if (r.expiresAt !== null && r.expiresAt !== undefined && Number(r.expiresAt) <= now) continue;
+      const k = String(r.key);
+      if (regex.test(k)) {
+        matched.add(k.startsWith(prefixWithColon) ? k.slice(prefixWithColon.length) : k);
+      }
+    }
+    return [...matched];
   }
 }

@@ -13,6 +13,7 @@ import { TokenEncryptionService } from './token-encryption.service';
 import { StorefrontService } from '../storefront/storefront.service';
 import { WebhookRegistrationService } from './webhook-registration.service';
 import { CatalogSyncService } from '../catalog/catalog-sync.service';
+import { ScriptTagService } from '../script-tag/script-tag.service';
 
 const BLOCKED_STATUSES = new Set(['canceled', 'expired', 'needs_reinstall', 'declined', 'uninstalled']);
 
@@ -45,6 +46,8 @@ export class SapoService {
     private readonly webhookRegistration: WebhookRegistrationService,
     private readonly storefrontService: StorefrontService,
     private readonly catalogSync: CatalogSyncService,
+    private readonly scriptTags: ScriptTagService,
+    private readonly scheduleBackground?: (promise: Promise<unknown>) => void,
   ) {}
 
   private buildAuthorizeUrl(input: { flow: 'login' | 'install'; state: string; storeDomain?: string }): string {
@@ -103,11 +106,15 @@ export class SapoService {
       });
     if (!shop) throw new BadRequestException('Failed to verify store identity');
 
+    return this.resolveSession(storeDomain, oauthState.redirectTo);
+  }
+
+  async resolveSession(storeDomain: string, redirectTo?: string): Promise<AuthStartResponse | HandoffResponse> {
     const install = await this.prisma.appInstall.findUnique({ where: { storeDomain } });
     if (!install || BLOCKED_STATUSES.has(String(install.status))) {
-      return { url: await this.buildInstallUrl({ storeDomain, redirectTo: oauthState.redirectTo }), reason: 'install_required' };
+      return { url: await this.buildInstallUrl({ storeDomain, redirectTo }), reason: 'install_required' };
     }
-    return this.sessionService.createHandoff(storeDomain, oauthState.redirectTo);
+    return this.sessionService.createHandoff(storeDomain, redirectTo);
   }
 
   async processInstallCallback(code: string, state: string | undefined): Promise<HandoffResponse> {
@@ -193,18 +200,29 @@ export class SapoService {
       }
 
       const accessToken = tokenPayload.access_token;
-      this.webhookRegistration.registerForInstall(storeDomain, accessToken)
-        .catch((err: unknown) => {
-          this.logger.error(`[install] webhook registration failed for ${storeDomain}: ${errorMessage(err)}`);
-        });
-      this.storefrontService.writeStorefrontConfig(storeDomain, accessToken)
-        .catch((err: unknown) => {
-          this.logger.error(`[install] storefront config write failed for ${storeDomain}: ${errorMessage(err)}`);
-        });
-      this.catalogSync.backfillStore(storeDomain, accessToken)
-        .catch((err: unknown) => {
-          this.logger.error(`[install] catalog backfill failed for ${storeDomain}: ${errorMessage(err)}`);
-        });
+      const postInstallWork = Promise.allSettled([
+        this.webhookRegistration.registerForInstall(storeDomain, accessToken)
+          .catch((err: unknown) => {
+            this.logger.error(`[install] webhook registration failed for ${storeDomain}: ${errorMessage(err)}`);
+          }),
+        this.storefrontService.writeStorefrontConfig(storeDomain, accessToken)
+          .catch((err: unknown) => {
+            this.logger.error(`[install] storefront config write failed for ${storeDomain}: ${errorMessage(err)}`);
+          }),
+        this.catalogSync.backfillStore(storeDomain, accessToken)
+          .catch((err: unknown) => {
+            this.logger.error(`[install] catalog backfill failed for ${storeDomain}: ${errorMessage(err)}`);
+          }),
+        this.scriptTags.ensure(storeDomain, accessToken)
+          .catch((err: unknown) => {
+            this.logger.warn(`[install] script tag registration failed for ${storeDomain}: ${errorMessage(err)}`);
+          }),
+      ]);
+      if (this.scheduleBackground) {
+        this.scheduleBackground(postInstallWork);
+      } else {
+        void postInstallWork;
+      }
 
       this.logger.log(`[install] creating handoff for ${storeDomain}`);
       return this.sessionService.createHandoff(storeDomain, oauthState.redirectTo);

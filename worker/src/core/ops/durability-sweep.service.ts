@@ -8,6 +8,7 @@ import { OutboundDispatcherService } from '../outbound/outbound-dispatcher.servi
 import { recordDurabilitySweep } from './durability-sweep-state';
 import { RedisService, type RedisLock } from '../redis/redis.service';
 import { ReviewService } from '../review/review.service';
+import { ReviewRequestService } from '../email/review-request.service';
 import { SapoService } from '../sapo/sapo.service';
 import { WebhookService } from '../sapo/webhook.service';
 
@@ -39,6 +40,8 @@ export type SweepReport = {
   webhookRetention?: { deleted: number };
   outboundDispatch?: { attempted: number; delivered: number; failed: number };
   outboundReclaim?: { reclaimed: number };
+  emailQueue?: { attempted: number; sent: number; failed: number; cancelled: number; retries: number };
+  emailRetention?: { deleted: number };
   uninstallRetention?: { shops: number; purchases: number; events: number };
   mediaOrphans?: { scanned: number; deleted: number; kept: number };
   errors: string[];
@@ -51,8 +54,25 @@ type SweepStep =
   | 'webhookRetry'
   | 'metafields'
   | 'webhookRetention'
+  | 'emailQueue'
+  | 'emailRetention'
   | 'uninstallRetention'
   | 'mediaOrphans';
+
+const hasSweepActivity = (report: SweepReport): boolean =>
+  (report.outboundReclaim?.reclaimed ?? 0) > 0 ||
+  (report.outboundDispatch?.attempted ?? 0) > 0 ||
+  (report.webhookReclaim?.reclaimed ?? 0) > 0 ||
+  (report.webhookReclaim?.failed ?? 0) > 0 ||
+  (report.webhookRetry?.attempted ?? 0) > 0 ||
+  (report.metafields?.processed ?? 0) > 0 ||
+  (report.webhookRetention?.deleted ?? 0) > 0 ||
+  (report.emailQueue?.attempted ?? 0) > 0 ||
+  (report.emailRetention?.deleted ?? 0) > 0 ||
+  (report.uninstallRetention?.shops ?? 0) > 0 ||
+  (report.uninstallRetention?.purchases ?? 0) > 0 ||
+  (report.uninstallRetention?.events ?? 0) > 0 ||
+  (report.mediaOrphans?.deleted ?? 0) > 0;
 
 @Injectable()
 export class DurabilitySweepService implements OnModuleInit, OnModuleDestroy {
@@ -72,6 +92,7 @@ export class DurabilitySweepService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly media: MediaService,
     private readonly outbound: OutboundDispatcherService,
+    private readonly reviewRequests?: ReviewRequestService,
   ) {}
 
   onModuleInit(): void {
@@ -103,9 +124,17 @@ export class DurabilitySweepService implements OnModuleInit, OnModuleDestroy {
       );
 
       const now = new Date();
+      const reviewRequests = this.reviewRequests;
+      if (reviewRequests) {
+        await this.step(report, 'emailQueue', () => reviewRequests.processDue(now));
+      }
+
       if (now.getTime() - this.lastRetentionAt >= RETENTION_INTERVAL_MS) {
         await this.step(report, 'webhookRetention', () => this.purgeExpiredEvents(now));
         await this.step(report, 'uninstallRetention', () => this.purgeUninstalledShops(now));
+        if (reviewRequests) {
+          await this.step(report, 'emailRetention', () => reviewRequests.purgeTerminal(now));
+        }
         this.lastRetentionAt = now.getTime();
       }
 
@@ -118,7 +147,11 @@ export class DurabilitySweepService implements OnModuleInit, OnModuleDestroy {
         }
         this.lastOrphanAt = now.getTime();
       }
-      await recordDurabilitySweep(this.redis, { at: Date.now(), skipped: null, errors: report.errors });
+      await recordDurabilitySweep(
+        this.redis,
+        { at: Date.now(), skipped: null, errors: report.errors },
+        { forcePersist: hasSweepActivity(report) },
+      );
       return report;
     } finally {
       if (lock) await this.redis.releaseLock(lock).catch(() => false);
@@ -221,22 +254,20 @@ export class DurabilitySweepService implements OnModuleInit, OnModuleDestroy {
       cursor = installs[installs.length - 1].id;
       for (const install of installs) {
         try {
-          const purged = await this.prisma.$transaction(async (tx) => {
-            const stillEligible = await tx.appInstall.findFirst({
-              where: { ...eligible, id: install.id },
-              select: { id: true },
-            });
-            if (!stillEligible) return null;
-            const purchases = await tx.customerPurchase.deleteMany({ where: { shopId: install.shopId } });
-            const events = await tx.webhookEvent.deleteMany({
-              where: { OR: [{ shopId: install.shopId }, { resolvedStoreDomain: install.storeDomain }] },
-            });
-            return { purchases: purchases.count, events: events.count };
+          const stillEligible = await this.prisma.appInstall.findFirst({
+            where: { ...eligible, id: install.id },
+            select: { id: true },
           });
-          if (purged) {
+          if (stillEligible) {
+            const [purchases, events] = (await this.prisma.$transaction([
+              this.prisma.customerPurchase.deleteMany({ where: { shopId: install.shopId } }),
+              this.prisma.webhookEvent.deleteMany({
+                where: { OR: [{ shopId: install.shopId }, { resolvedStoreDomain: install.storeDomain }] },
+              }),
+            ])) as [{ count: number }, { count: number }];
             totals.shops += 1;
-            totals.purchases += purged.purchases;
-            totals.events += purged.events;
+            totals.purchases += purchases.count;
+            totals.events += events.count;
           }
         } catch (error) {
           this.logger.warn(`Uninstall retention purge failed for ${install.storeDomain}: ${error instanceof Error ? error.message : 'unknown error'}`);

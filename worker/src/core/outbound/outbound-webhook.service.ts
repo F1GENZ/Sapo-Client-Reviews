@@ -162,8 +162,15 @@ export class OutboundWebhookService {
   }
 
   async remove(storeDomain: string, id: string): Promise<{ deleted: true }> {
-    const result = await this.prisma.outboundWebhookEndpoint.deleteMany({ where: { id, storeDomain } });
-    if (result.count === 0) throw new NotFoundException('Webhook endpoint not found');
+    const existing = await this.prisma.outboundWebhookEndpoint.findFirst({
+      where: { id, storeDomain },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundException('Webhook endpoint not found');
+    await this.prisma.$transaction([
+      this.prisma.outboundWebhookDelivery.deleteMany({ where: { endpointId: id } }),
+      this.prisma.outboundWebhookEndpoint.deleteMany({ where: { id, storeDomain } }),
+    ]);
     return { deleted: true };
   }
 

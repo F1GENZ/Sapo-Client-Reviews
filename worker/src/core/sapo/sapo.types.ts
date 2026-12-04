@@ -132,3 +132,9 @@ export interface OAuthTokenPayload {
 export interface SapoListResponse<T> {
   [key: string]: T[];
 }
+
+export interface SapoScriptTag {
+  id: number;
+  src: string;
+  event?: string;
+}

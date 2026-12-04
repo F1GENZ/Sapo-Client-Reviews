@@ -10,6 +10,9 @@ import {
   fetchWidgetConfig,
   saveSpamConfig,
   saveWidgetConfig,
+  fetchReviewRequestSettings,
+  saveReviewRequestSettings,
+  generateAiHighlights,
 } from "../../common/ApiService";
 import { getStoreDomain } from "../../common/AuthStorage";
 import { getErrorMessage } from "../../common/getErrorMessage";
@@ -18,7 +21,7 @@ import { toast } from "../../common/toast";
 import {
   BgColorsOutlined, FormOutlined, FileTextOutlined,
   QuestionCircleOutlined, UnorderedListOutlined,
-  AppstoreOutlined, SafetyOutlined, HomeOutlined,
+  AppstoreOutlined, SafetyOutlined, HomeOutlined, MailOutlined,
 } from "@ant-design/icons";
 import Link from "../../components/StoreLink";
 
@@ -37,6 +40,58 @@ const SwitchRow = ({ label, checked, onChange, hint }) => (
     {hint ? <span className="f1g-switch-field__hint">{hint}</span> : null}
   </div>
 );
+
+const DEFAULT_SOCIAL_PROOF = {
+  enabled: false,
+  position: "bottom-left",
+  initial_delay_sec: 2,
+  display_duration_sec: 6,
+  interval_sec: 10,
+  animation_ms: 300,
+  max_per_session: 3,
+  min_rating: 4,
+  show_image: true,
+  image_source: "product",
+  link_to_product: true,
+  show_verified: true,
+  show_excerpt: true,
+  show_time: true,
+  offset_y: 16,
+  bg_color: "#ffffff",
+  text_color: "#1a1a1a",
+  muted_color: "#6b7280",
+  star_color: "#f59e0b",
+  border_color: "#e5e7eb",
+  radius: 12,
+  show_on_mobile: true,
+};
+
+const SOCIAL_PROOF_NUMBER_FIELDS = [
+  { key: "initial_delay_sec", label: "Chờ trước popup đầu tiên (giây)", min: 0, max: 60 },
+  { key: "display_duration_sec", label: "Thời gian hiển thị mỗi popup (giây)", min: 3, max: 30 },
+  { key: "interval_sec", label: "Khoảng cách giữa 2 lần hiện (giây)", min: 5, max: 120 },
+  { key: "animation_ms", label: "Tốc độ hiệu ứng (ms)", min: 150, max: 1000 },
+  { key: "max_per_session", label: "Số popup tối đa mỗi phiên", min: 1, max: 20 },
+  { key: "offset_y", label: "Khoảng cách tới mép màn hình (px)", min: 0, max: 160 },
+  { key: "radius", label: "Bo góc (px)", min: 0, max: 24 },
+];
+
+const SOCIAL_PROOF_SWITCH_FIELDS = [
+  { key: "show_image", label: "Hiện ảnh thu nhỏ" },
+  { key: "link_to_product", label: "Bấm vào popup để mở sản phẩm" },
+  { key: "show_verified", label: "Hiện nhãn đã mua hàng" },
+  { key: "show_excerpt", label: "Hiện trích đoạn nội dung" },
+  { key: "show_time", label: "Hiện thời gian đánh giá" },
+  { key: "show_on_mobile", label: "Hiện trên điện thoại" },
+];
+
+const SOCIAL_PROOF_COLOR_FIELDS = [
+  { key: "bg_color", label: "Màu nền popup" },
+  { key: "text_color", label: "Màu chữ" },
+  { key: "muted_color", label: "Màu chữ phụ" },
+  { key: "star_color", label: "Màu sao" },
+  { key: "border_color", label: "Màu viền" },
+];
 
 const defaultConfig = {
   titleText: "Đánh giá sản phẩm",
@@ -78,10 +133,12 @@ const defaultConfig = {
   requirePurchaseToReview: false,
   curatedSliderEnabled: true,
   curatedSliderCount: 15,
+  aiHighlightsEnabled: false,
+  social_proof: { ...DEFAULT_SOCIAL_PROOF },
 };
 
 const WIDGET_TAB_FIELDS = {
-  display: ["titleText", "showTitle", "showDate", "showFilter", "showSort", "reviewQnaDisplayMode", "reviewLayout", "reviewItemsPerPage", "allowReply", "replyBadgeText", "curatedSliderEnabled", "curatedSliderCount"],
+  display: ["titleText", "showTitle", "showDate", "showFilter", "showSort", "reviewQnaDisplayMode", "reviewLayout", "reviewItemsPerPage", "allowReply", "replyBadgeText", "curatedSliderEnabled", "curatedSliderCount", "aiHighlightsEnabled", "social_proof"],
   form: ["formContentMode", "formTitleMode", "formEmailMode", "formPhoneMode", "allowImage", "allowVideo", "requireLogin", "requirePurchaseToReview"],
   trust: ["showVerified", "showVerifiedAll", "verifiedColor"],
   qna: ["allowQnA", "qnaDisplayMode", "qnaItemsPerPage"],
@@ -96,7 +153,51 @@ const TAB_SAVE_LABELS = {
   qna: "Lưu hỏi đáp",
   moderation: "Lưu duyệt & Spam",
   appearance: "Lưu giao diện",
+  email: "Lưu email",
 };
+
+const defaultReviewRequestSettings = {
+  enabled: false,
+  backend: "smtp",
+  smtp: {
+    host: "",
+    port: 587,
+    user: "",
+    from_email: "",
+    from_name: "",
+    tls: "starttls",
+    has_password: false,
+  },
+  from_email: "",
+  from_name: "",
+  has_api_key: false,
+  delay_days: 3,
+  discount_code: "",
+  subject_tpl: "Nhận quà khi đánh giá đơn hàng tại {{shop_name}}",
+  body_tpl: "Chào {{customer_name}},\n\nCảm ơn bạn đã mua {{products}} tại {{shop_name}}. Bạn dành 1 phút chia sẻ cảm nhận để nhận mã giảm giá {{discount_code}} nhé!\n\nĐánh giá ngay: {{review_link}}",
+};
+
+const normalizeReviewRequestSettings = (data = {}) => {
+  const smtp = data.smtp || {};
+  return {
+    ...defaultReviewRequestSettings,
+    ...data,
+    has_api_key: data.api_key_set ?? data.has_api_key ?? false,
+    smtp: {
+      ...defaultReviewRequestSettings.smtp,
+      ...smtp,
+      has_password: smtp.pass_set ?? smtp.has_password ?? false,
+    },
+  };
+};
+
+const EMAIL_TEMPLATE_VARS = [
+  { token: "{{customer_name}}", label: "Tên khách hàng" },
+  { token: "{{shop_name}}", label: "Tên shop" },
+  { token: "{{products}}", label: "Sản phẩm đã mua" },
+  { token: "{{discount_code}}", label: "Mã giảm giá" },
+  { token: "{{review_link}}", label: "Link đánh giá" },
+];
 
 const FORM_MODES = ["hidden", "optional", "required"];
 
@@ -249,6 +350,10 @@ const normalizeLegacyWidgetConfig = (config = {}) => {
   if (next.reviewQnaDisplayMode !== "tabs" && next.reviewQnaDisplayMode !== "stacked") {
     next.reviewQnaDisplayMode = defaultConfig.reviewQnaDisplayMode;
   }
+  next.social_proof = {
+    ...DEFAULT_SOCIAL_PROOF,
+    ...(next.social_proof && typeof next.social_proof === "object" && !Array.isArray(next.social_proof) ? next.social_proof : {}),
+  };
   delete next.formContentRequired;
   return next;
 };
@@ -1295,6 +1400,30 @@ const SettingsPage = () => {
     enabled: !!storeDomain,
   });
   const [spamDraft, setSpamDraft] = useState(null);
+  const [hlProductId, setHlProductId] = useState("");
+  const [hlBusy, setHlBusy] = useState(false);
+  const runHighlights = async () => {
+    setHlBusy(true);
+    try {
+      const out = await generateAiHighlights({ productId: hlProductId, force: true });
+      const messages = {
+        generated: "Đã tạo tóm tắt",
+        fresh: "Tóm tắt đã mới nhất",
+        insufficient: "Cần ít nhất 5 đánh giá đã duyệt",
+        cooldown: "Vừa tạo gần đây, thử lại sau",
+        daily_cap: "Đã đạt giới hạn tạo tóm tắt trong 24 giờ",
+        not_configured: "AI chưa được cấu hình",
+        unavailable: "Dịch vụ AI tạm thời không khả dụng",
+      };
+      const text = messages[out?.status] ?? "Không tạo được tóm tắt";
+      if (out?.status === "generated" || out?.status === "fresh") toast.success(text);
+      else toast.error(text);
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Tạo tóm tắt thất bại"));
+    } finally {
+      setHlBusy(false);
+    }
+  };
   const [resetOpen, setResetOpen] = useState(false);
   const spam = spamDraft ?? spamConfig ?? {};
   const us = (key, value) => setSpamDraft((prev) => ({ ...(prev ?? spamConfig ?? {}), [key]: value }));
@@ -1322,6 +1451,63 @@ const SettingsPage = () => {
     onError: (error) => toast.error(getErrorMessage(error, "Lưu thất bại")),
   });
 
+  /* ── Social proof subfield updater ── */
+  const usp = (key, value) =>
+    setLocalConfig((prev) => {
+      const base = prev ?? defaultConfig;
+      return { ...base, social_proof: { ...DEFAULT_SOCIAL_PROOF, ...(base.social_proof || {}), [key]: value } };
+    });
+
+  /* ── Review-request email settings ── */
+  // Endpoint ships with the email worker release: a 404 hides the whole tab so
+  // an admin on an older worker never renders a broken panel.
+  const { data: reviewRequestSettings, error: reviewRequestError } = useQuery({
+    queryKey: shopQueryKeys.reviewRequestSettings(storeDomain),
+    queryFn: fetchReviewRequestSettings,
+    enabled: !!storeDomain,
+    retry: (failureCount, error) => error?.response?.status !== 404 && failureCount < 2,
+  });
+  const reviewRequestUnavailable = reviewRequestError?.response?.status === 404;
+  const [rrDraft, setRrDraft] = useState(null);
+  const [rrPassword, setRrPassword] = useState("");
+  const [rrApiKey, setRrApiKey] = useState("");
+  const rr = rrDraft ?? normalizeReviewRequestSettings(reviewRequestSettings);
+  const urs = (key, value) =>
+    setRrDraft((prev) => ({ ...(prev ?? normalizeReviewRequestSettings(reviewRequestSettings)), [key]: value }));
+  const ursSmtp = (key, value) =>
+    setRrDraft((prev) => {
+      const base = prev ?? normalizeReviewRequestSettings(reviewRequestSettings);
+      return { ...base, smtp: { ...base.smtp, [key]: value } };
+    });
+  const isReviewRequestDirty = useMemo(() => {
+    if (rrPassword || rrApiKey) return true;
+    if (rrDraft === null) return false;
+    return !isFieldEqual(rrDraft, normalizeReviewRequestSettings(reviewRequestSettings));
+  }, [rrDraft, reviewRequestSettings, rrPassword, rrApiKey]);
+  const buildReviewRequestPayload = useCallback(() => {
+    const { smtp = {}, ...rest } = rr;
+    const { has_password: _hasPassword, pass_set: _passSet, pass_hint: _passHint, ...smtpRest } = smtp;
+    delete rest.has_api_key;
+    delete rest.api_key_set;
+    delete rest.api_key_hint;
+    const payload = { ...rest, smtp: smtpRest };
+    if (rrPassword) payload.smtp.pass = rrPassword;
+    if (rrApiKey) payload.api_key = rrApiKey;
+    return payload;
+  }, [rr, rrPassword, rrApiKey]);
+  const reviewRequestMutation = useMutation({
+    mutationFn: (data) => saveReviewRequestSettings(data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(shopQueryKeys.reviewRequestSettings(storeDomain), data);
+      setRrDraft(null);
+      setRrPassword("");
+      setRrApiKey("");
+      toast.success("Đã lưu cấu hình email xin đánh giá");
+    },
+    onError: (error) => toast.error(getErrorMessage(error, "Lưu thất bại")),
+  });
+  const rrBackendValue = rr.backend === "smtp" && rr.smtp?.host === "smtp.gmail.com" ? "gmail" : rr.backend;
+
   const widgetTabDirtyMap = useMemo(
     () =>
       Object.fromEntries(
@@ -1339,12 +1525,13 @@ const SettingsPage = () => {
   const tabDirtyMap = useMemo(
     () => ({
       ...widgetTabDirtyMap,
+      email: isReviewRequestDirty,
       moderation: Boolean(widgetTabDirtyMap.moderation || isSpamDirty),
     }),
-    [widgetTabDirtyMap, isSpamDirty]
+    [widgetTabDirtyMap, isReviewRequestDirty, isSpamDirty]
   );
 
-  const isDirty = isWidgetDirty || isSpamDirty;
+  const isDirty = isWidgetDirty || isSpamDirty || isReviewRequestDirty;
 
   const handleTabChange = useCallback((nextKey) => {
     setActiveTabKey(nextKey);
@@ -1362,13 +1549,16 @@ const SettingsPage = () => {
     if (isSpamDirty) {
       tasks.push(spamMutation.mutateAsync(spam));
     }
+    if (isReviewRequestDirty) {
+      tasks.push(reviewRequestMutation.mutateAsync(buildReviewRequestPayload()));
+    }
     if (!tasks.length) return;
     try {
       await Promise.all(tasks);
     } catch {
       // Mutation handlers already show the actionable error message.
     }
-  }, [isSpamDirty, isWidgetDirty, normalizedWidgetConfig, spam, spamMutation, widgetMutation]);
+  }, [buildReviewRequestPayload, isReviewRequestDirty, isSpamDirty, isWidgetDirty, normalizedWidgetConfig, reviewRequestMutation, spam, spamMutation, widgetMutation]);
 
   useEffect(() => {
     if (!isDirty) return undefined;
@@ -1380,7 +1570,7 @@ const SettingsPage = () => {
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
   }, [isDirty]);
 
-  const saving = widgetMutation.isPending || spamMutation.isPending;
+  const saving = widgetMutation.isPending || spamMutation.isPending || reviewRequestMutation.isPending;
   const tabLabel = useCallback((key, label) => (
     <span className="f1g-tab-label">
       {label}
@@ -1465,7 +1655,7 @@ const SettingsPage = () => {
               <Flex vertical gap={2}>
                 <Text strong style={{ fontSize: 13 }}>Dải đánh giá nổi bật (slider)</Text>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  Hiển thị ở phần tử <Text code>{"<f1genz-curated-slider>"}</Text> nếu theme đã gắn phần tử này.
+                  Tự hiển thị ngay dưới khối đánh giá trên trang sản phẩm, không cần sửa theme. Nếu theme dán tay phần tử <Text code>{"<f1genz-curated-slider>"}</Text> ở vị trí khác thì dải hiện ở đúng chỗ đó.
                 </Text>
               </Flex>
               <SwitchRow
@@ -1511,6 +1701,124 @@ const SettingsPage = () => {
                   />
                 </div>
               )}
+            </Flex>
+            <Divider style={{ margin: "2px 0" }} />
+            <Flex vertical gap={10}>
+              <Flex vertical gap={2}>
+                <Text strong style={{ fontSize: 13 }}>Popup bằng chứng xã hội</Text>
+                <Text type="secondary" style={{ fontSize: 12 }}>Popup nhỏ hiển thị review 4-5 sao gần đây để tăng niềm tin trên storefront.</Text>
+              </Flex>
+              <Flex align="center" gap={10}>
+                <SettingsSwitch
+                  label="Bật popup bằng chứng xã hội"
+                  checked={formConfig.social_proof?.enabled ?? false}
+                  onChange={(v) => usp("enabled", v)}
+                />
+                <Text style={{ fontSize: 13 }}>Bật popup bằng chứng xã hội</Text>
+              </Flex>
+              {formConfig.social_proof?.enabled && (
+                <>
+                  <div>
+                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Vị trí popup</Text>
+                    <Select
+                      value={formConfig.social_proof?.position ?? "bottom-left"}
+                      onChange={(v) => usp("position", v)}
+                      size="small"
+                      style={{ width: "100%" }}
+                      options={[
+                        { label: "Góc trái dưới", value: "bottom-left" },
+                        { label: "Góc phải dưới", value: "bottom-right" },
+                        { label: "Góc trái trên", value: "top-left" },
+                        { label: "Góc phải trên", value: "top-right" },
+                      ]}
+                    />
+                  </div>
+                  {SOCIAL_PROOF_NUMBER_FIELDS.map(({ key, label, min, max }) => (
+                    <div key={key}>
+                      <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>{label}</Text>
+                      <InputNumber
+                        min={min}
+                        max={max}
+                        precision={0}
+                        size="small"
+                        style={{ width: "100%" }}
+                        value={formConfig.social_proof?.[key] ?? DEFAULT_SOCIAL_PROOF[key]}
+                        onChange={(v) => usp(key, v ?? DEFAULT_SOCIAL_PROOF[key])}
+                      />
+                    </div>
+                  ))}
+                  <div>
+                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Chỉ hiện review từ số sao</Text>
+                    <Select
+                      value={formConfig.social_proof?.min_rating ?? 4}
+                      onChange={(v) => usp("min_rating", v)}
+                      size="small"
+                      style={{ width: "100%" }}
+                      options={[
+                        { label: "1 sao trở lên", value: 1 },
+                        { label: "2 sao trở lên", value: 2 },
+                        { label: "3 sao trở lên", value: 3 },
+                        { label: "4 sao trở lên", value: 4 },
+                        { label: "Chỉ 5 sao", value: 5 },
+                      ]}
+                    />
+                  </div>
+                  <div>
+                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Nguồn ảnh thu nhỏ</Text>
+                    <Select
+                      value={formConfig.social_proof?.image_source ?? "product"}
+                      onChange={(v) => usp("image_source", v)}
+                      size="small"
+                      style={{ width: "100%" }}
+                      options={[
+                        { label: "Ảnh sản phẩm", value: "product" },
+                        { label: "Ảnh khách gửi kèm review", value: "review" },
+                      ]}
+                    />
+                  </div>
+                  {SOCIAL_PROOF_SWITCH_FIELDS.map(({ key, label }) => (
+                    <Flex key={key} align="center" gap={10}>
+                      <SettingsSwitch label={label} checked={formConfig.social_proof?.[key] ?? DEFAULT_SOCIAL_PROOF[key]} onChange={(v) => usp(key, v)} />
+                      <Text style={{ fontSize: 13 }}>{label}</Text>
+                    </Flex>
+                  ))}
+                  {SOCIAL_PROOF_COLOR_FIELDS.map(({ key, label }) => (
+                    <ColorField
+                      key={key}
+                      label={label}
+                      value={formConfig.social_proof?.[key] ?? DEFAULT_SOCIAL_PROOF[key]}
+                      onChange={(v) => usp(key, v)}
+                    />
+                  ))}
+                </>
+              )}
+            </Flex>
+            <Divider style={{ margin: "2px 0" }} />
+            <Flex vertical gap={10}>
+              <Flex vertical gap={2}>
+                <Text strong style={{ fontSize: 13 }}>Tóm tắt đánh giá bằng AI</Text>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  Hiện một đoạn tóm tắt và các điểm khen/lưu ý ngay trên khối đánh giá khi sản phẩm có từ 5 đánh giá đã duyệt. Tóm tắt tự cập nhật tối đa mỗi 24 giờ khi khách xem sản phẩm.
+                </Text>
+              </Flex>
+              <SwitchRow
+                label="Bật tóm tắt đánh giá bằng AI"
+                checked={formConfig.aiHighlightsEnabled === true}
+                onChange={(v) => u("aiHighlightsEnabled", v)}
+              />
+              <Flex gap={8} align="flex-end" wrap>
+                <div style={{ flex: "1 1 180px" }}>
+                  <label htmlFor="f1g-hl-product-id" className="f1g-field-label">Tạo ngay cho sản phẩm (ID)</label>
+                  <Input
+                    id="f1g-hl-product-id"
+                    size="small"
+                    value={hlProductId}
+                    onChange={(e) => setHlProductId(e.target.value.replace(/\D/g, "").slice(0, 20))}
+                    placeholder="VD: 12345678"
+                  />
+                </div>
+                <Button size="small" loading={hlBusy} disabled={!hlProductId} onClick={runHighlights}>Tạo tóm tắt</Button>
+              </Flex>
             </Flex>
           </Flex>
         </>
@@ -1812,6 +2120,191 @@ const SettingsPage = () => {
         </>
       ),
     },
+    ...(reviewRequestUnavailable
+      ? []
+      : [
+          {
+            key: "email",
+            label: tabLabel("email", "Email xin đánh giá"),
+            icon: <MailOutlined />,
+            children: (
+              <>
+                <Flex vertical gap={14}>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    Tự động gửi email xin đánh giá sau khi đơn hàng hoàn tất, kèm mã giảm giá khuyến khích khách quay lại.
+                  </Text>
+                  <Flex align="center" gap={10}>
+                    <SettingsSwitch label="Bật email xin đánh giá tự động" checked={rr.enabled} onChange={(v) => urs("enabled", v)} />
+                    <Text style={{ fontSize: 13 }}>Bật email xin đánh giá tự động</Text>
+                  </Flex>
+                  <div>
+                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Cổng gửi email</Text>
+                    <Select
+                      value={rrBackendValue}
+                      onChange={(v) => {
+                        if (v === "gmail") {
+                          setRrDraft((prev) => {
+                            const base = prev ?? normalizeReviewRequestSettings(reviewRequestSettings);
+                            return {
+                              ...base,
+                              backend: "smtp",
+                              smtp: { ...base.smtp, host: "smtp.gmail.com", port: 587, tls: "starttls" },
+                            };
+                          });
+                        } else if (v === "smtp") {
+                          setRrDraft((prev) => {
+                            const base = prev ?? normalizeReviewRequestSettings(reviewRequestSettings);
+                            const currentHost = String(base.smtp?.host || "").trim().toLowerCase();
+                            return {
+                              ...base,
+                              backend: "smtp",
+                              smtp: {
+                                ...base.smtp,
+                                host: currentHost === "smtp.gmail.com" ? "" : base.smtp?.host || "",
+                              },
+                            };
+                          });
+                        } else {
+                          urs("backend", v);
+                        }
+                      }}
+                      size="small"
+                      style={{ width: "100%" }}
+                      options={[
+                        { label: "Gmail SMTP (App Password)", value: "gmail" },
+                        { label: "SMTP khác", value: "smtp" },
+                        { label: "Resend", value: "resend" },
+                        { label: "SendGrid", value: "sendgrid" },
+                      ]}
+                    />
+                  </div>
+                  {rr.backend === "smtp" && (
+                    <>
+                      {rrBackendValue === "gmail" && (
+                        <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: 10 }}>
+                          <Text style={{ display: "block", fontSize: 12, color: "#1d4ed8" }}>
+                            Gmail yêu cầu mật khẩu ứng dụng (App Password) — tạo trong phần Bảo mật của tài khoản Google khi đã bật xác minh 2 bước.
+                          </Text>
+                        </div>
+                      )}
+                      <div>
+                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>SMTP host</Text>
+                        <Input value={rr.smtp?.host || ""} onChange={(e) => ursSmtp("host", e.target.value)} size="small" placeholder="smtp.gmail.com" />
+                      </div>
+                      <Row gutter={12}>
+                        <Col span={12}>
+                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Port</Text>
+                          <InputNumber min={1} max={65535} size="small" style={{ width: "100%" }} value={rr.smtp?.port ?? 587} onChange={(v) => ursSmtp("port", v ?? 587)} />
+                        </Col>
+                        <Col span={12}>
+                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Bảo mật (TLS)</Text>
+                          <Select
+                            value={rr.smtp?.tls ?? "starttls"}
+                            onChange={(v) => ursSmtp("tls", v)}
+                            size="small"
+                            style={{ width: "100%" }}
+                            options={[
+                              { label: "STARTTLS (587)", value: "starttls" },
+                              { label: "TLS/SSL (465)", value: "tls" },
+                            ]}
+                          />
+                        </Col>
+                      </Row>
+                      <div>
+                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>SMTP user</Text>
+                        <Input value={rr.smtp?.user || ""} onChange={(e) => ursSmtp("user", e.target.value)} size="small" placeholder="shop@gmail.com" />
+                      </div>
+                      <div>
+                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>SMTP password / App password</Text>
+                        <Input.Password
+                          value={rrPassword}
+                          onChange={(e) => setRrPassword(e.target.value)}
+                          size="small"
+                          placeholder={rr.smtp?.has_password ? "Đã lưu — nhập để thay đổi" : "Nhập mật khẩu SMTP"}
+                          autoComplete="new-password"
+                        />
+                        {rr.smtp?.has_password && !rrPassword && (
+                          <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 12 }}>Đã lưu — nhập để thay đổi.</Text>
+                        )}
+                      </div>
+                      <Row gutter={12}>
+                        <Col span={12}>
+                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Email người gửi</Text>
+                          <Input value={rr.smtp?.from_email || ""} onChange={(e) => ursSmtp("from_email", e.target.value)} size="small" placeholder="shop@gmail.com" />
+                        </Col>
+                        <Col span={12}>
+                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Tên người gửi</Text>
+                          <Input value={rr.smtp?.from_name || ""} onChange={(e) => ursSmtp("from_name", e.target.value)} size="small" placeholder="Tên shop" />
+                        </Col>
+                      </Row>
+                    </>
+                  )}
+                  {(rr.backend === "resend" || rr.backend === "sendgrid") && (
+                    <>
+                      <div>
+                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>API key {rr.backend === "resend" ? "Resend" : "SendGrid"}</Text>
+                        <Input.Password
+                          value={rrApiKey}
+                          onChange={(e) => setRrApiKey(e.target.value)}
+                          size="small"
+                          placeholder={rr.has_api_key ? "Đã lưu — nhập để thay đổi" : "Nhập API key"}
+                          autoComplete="new-password"
+                        />
+                        {rr.has_api_key && !rrApiKey && (
+                          <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 12 }}>Đã lưu — nhập để thay đổi.</Text>
+                        )}
+                      </div>
+                      <Row gutter={12}>
+                        <Col span={12}>
+                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Email người gửi</Text>
+                          <Input value={rr.from_email || ""} onChange={(e) => urs("from_email", e.target.value)} size="small" placeholder="reviews@shop.vn" />
+                        </Col>
+                        <Col span={12}>
+                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Tên người gửi</Text>
+                          <Input value={rr.from_name || ""} onChange={(e) => urs("from_name", e.target.value)} size="small" placeholder="Tên shop" />
+                        </Col>
+                      </Row>
+                    </>
+                  )}
+                  <Divider style={{ margin: "2px 0" }} />
+                  <Row gutter={12}>
+                    <Col span={12}>
+                      <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Gửi sau (ngày)</Text>
+                      <InputNumber min={0} max={60} size="small" style={{ width: "100%" }} value={rr.delay_days ?? 3} onChange={(v) => urs("delay_days", v ?? 3)} />
+                    </Col>
+                    <Col span={12}>
+                      <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Mã giảm giá</Text>
+                      <Input value={rr.discount_code || ""} onChange={(e) => urs("discount_code", e.target.value)} size="small" placeholder="VD: REVIEW10" maxLength={64} />
+                    </Col>
+                  </Row>
+                  <div>
+                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Tiêu đề email</Text>
+                    <Input value={rr.subject_tpl || ""} onChange={(e) => urs("subject_tpl", e.target.value)} size="small" />
+                  </div>
+                  <div>
+                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Nội dung email</Text>
+                    <Input.TextArea
+                      value={rr.body_tpl || ""}
+                      onChange={(e) => urs("body_tpl", e.target.value)}
+                      rows={6}
+                      style={{ fontSize: 13 }}
+                    />
+                    <Flex wrap="wrap" gap={4} style={{ marginTop: 6 }}>
+                      {EMAIL_TEMPLATE_VARS.map((v) => (
+                        <Tag key={v.token} style={{ margin: 0 }} title={v.label}>
+                          {v.token}
+                        </Tag>
+                      ))}
+                    </Flex>
+                    <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 12 }}>
+                      Biến khả dụng: {EMAIL_TEMPLATE_VARS.map((v) => v.token).join(" ")}
+                    </Text>
+                  </div>
+                </Flex>
+              </>
+            ),
+          },
+        ]),
   ];
 
   return (

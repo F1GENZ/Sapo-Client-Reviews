@@ -4,14 +4,16 @@ import {
   Controller,
   Get,
   Post,
+  Query,
   Req,
   UseGuards,
   ValidationPipe,
 } from '@nestjs/common';
 import { ShopAuthGuard } from '../common/guards/shop-auth.guard';
-import { STORE_DOMAIN_RE } from '../common/security/public-limits';
-import { ReplySuggestionDto } from './ai.dto';
+import { NUMERIC_ID_RE, STORE_DOMAIN_RE } from '../common/security/public-limits';
+import { GenerateHighlightsDto, ReplySuggestionDto } from './ai.dto';
 import { AiService, WORKERS_AI_FALLBACK_MODEL } from './ai.service';
+import { HighlightsService } from './highlights.service';
 
 type AuthRequest = { storeDomain?: string };
 
@@ -25,7 +27,10 @@ function requireStore(req: AuthRequest): string {
 @Controller('api/admin/ai')
 @UseGuards(ShopAuthGuard)
 export class AiController {
-  constructor(private readonly ai: AiService) {}
+  constructor(
+    private readonly ai: AiService,
+    private readonly highlights: HighlightsService,
+  ) {}
 
   @Get('status')
   status() {
@@ -54,5 +59,21 @@ export class AiController {
     @Req() req: AuthRequest,
   ) {
     return { data: await this.ai.suggestReply(requireStore(req), dto) };
+  }
+
+  @Post('highlights')
+  async generateHighlights(
+    @Body(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+    dto: GenerateHighlightsDto,
+    @Req() req: AuthRequest,
+  ) {
+    const outcome = await this.highlights.generateAdmin(requireStore(req), dto.productId, dto.force === true);
+    return { data: outcome };
+  }
+
+  @Get('highlights')
+  async getHighlights(@Query('productId') productId: string | undefined, @Req() req: AuthRequest) {
+    if (!productId || !NUMERIC_ID_RE.test(productId)) throw new BadRequestException('Invalid productId');
+    return { data: await this.highlights.getAdmin(requireStore(req), productId) };
   }
 }

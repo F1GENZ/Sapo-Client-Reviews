@@ -1,11 +1,9 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import './shims/nestjs-common';
 import {
   bumpStoreEdgeCache,
   evictSapoMediaEdgeCache,
   extractPublicStoreDomain,
   isCacheableStorefrontGet,
-  isValidSapoMediaKey,
   peekSessionStoreDomain,
   serveSapoMediaWithEdgeCache,
   serveStorefrontWithEdgeCache,
@@ -30,53 +28,26 @@ const clientIp = (request: Request): string =>
   (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() ||
   '127.0.0.1';
 
-const extractSapoMediaKey = (pathname: string): string | null => {
-  const lower = pathname.toLowerCase();
-  if (lower.startsWith('/api/public/media/file/')) {
-    return decodeURIComponent(pathname.slice('/api/public/media/file/'.length));
-  }
-  if (lower.startsWith('/api/media/file/')) {
-    return decodeURIComponent(pathname.slice('/api/media/file/'.length));
-  }
-  if (lower.startsWith('/media/')) {
-    return decodeURIComponent(pathname.slice('/media/'.length));
-  }
-  return null;
-};
-
-const verifySapoBearerSessionStore = (request: Request, env: WorkerEnv): string | null => {
-  const secret = String(env.APP_SESSION_SECRET ?? '').trim();
-  if (secret.length < 32) return null;
-  const auth = request.headers.get('authorization') || '';
-  if (!/^Bearer\s+/i.test(auth)) return null;
-  const token = auth.replace(/^Bearer\s+/i, '').trim();
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const expected = Buffer.from(createHmac('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest('base64url'));
-  const actual = Buffer.from(parts[2]);
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
+const safeDecodeUri = (value: string): string | null => {
   try {
-    const raw: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    if (!raw || typeof raw !== 'object') return null;
-    const now = Math.floor(Date.now() / 1000);
-    if (
-      !('type' in raw) ||
-      raw.type !== 'sapo_app_session' ||
-      !('storeDomain' in raw) ||
-      typeof raw.storeDomain !== 'string' ||
-      !raw.storeDomain ||
-      !('exp' in raw) ||
-      typeof raw.exp !== 'number' ||
-      raw.exp <= now ||
-      !('gen' in raw) ||
-      !Number.isInteger(raw.gen)
-    ) {
-      return null;
-    }
-    return raw.storeDomain.trim().toLowerCase();
+    return decodeURIComponent(value);
   } catch {
     return null;
   }
+};
+
+const extractSapoMediaKey = (pathname: string): string | null => {
+  const lower = pathname.toLowerCase();
+  if (lower.startsWith('/api/public/media/file/')) {
+    return safeDecodeUri(pathname.slice('/api/public/media/file/'.length));
+  }
+  if (lower.startsWith('/api/media/file/')) {
+    return safeDecodeUri(pathname.slice('/api/media/file/'.length));
+  }
+  if (lower.startsWith('/media/')) {
+    return safeDecodeUri(pathname.slice('/media/'.length));
+  }
+  return null;
 };
 
 const recordSapoAnalytics = (
@@ -227,62 +198,11 @@ export default {
       }
     }
 
-    // 2b. R2 Media Edge Cache route (/api/public/media/file/*, /api/media/file/*, /media/*)
+    // 2b. R2 Media Edge Cache route (GET/HEAD served at edge; DELETE goes through StoreDO so lifecycleGeneration and token revocation are enforced)
     const mediaKey = extractSapoMediaKey(url.pathname);
-    if (mediaKey !== null) {
-      if (request.method === 'GET' || request.method === 'HEAD') {
-        const mediaRes = await serveSapoMediaWithEdgeCache(request, env.MEDIA_BUCKET, mediaKey);
-        return recordSapoAnalytics(env, request, url.pathname, mediaRes, startMs);
-      }
-      if (request.method === 'DELETE') {
-        const cleanKey = mediaKey.replace(/^\/+/, '');
-        if (!isValidSapoMediaKey(cleanKey)) {
-          return recordSapoAnalytics(
-            env,
-            request,
-            url.pathname,
-            new Response(
-              JSON.stringify({ message: 'Media not found', error: 'Not Found', statusCode: 404 }),
-              {
-                status: 404,
-                headers: { 'Content-Type': 'application/json; charset=utf-8' },
-              },
-            ),
-            startMs,
-          );
-        }
-        const keyStoreDomain = cleanKey.split('/')[1] || '';
-        const sessionStore = verifySapoBearerSessionStore(request, env);
-        if (!sessionStore || sessionStore !== keyStoreDomain) {
-          return recordSapoAnalytics(
-            env,
-            request,
-            url.pathname,
-            new Response(
-              JSON.stringify({ message: 'Missing or invalid auth', error: 'Unauthorized', statusCode: 401 }),
-              {
-                status: 401,
-                headers: { 'Content-Type': 'application/json; charset=utf-8' },
-              },
-            ),
-            startMs,
-          );
-        }
-        if (env.MEDIA_BUCKET) {
-          await env.MEDIA_BUCKET.delete(cleanKey).catch(() => undefined);
-        }
-        await evictSapoMediaEdgeCache([cleanKey]);
-        return recordSapoAnalytics(
-          env,
-          request,
-          url.pathname,
-          new Response(JSON.stringify({ ok: true, deleted: true, key: cleanKey }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json; charset=utf-8' },
-          }),
-          startMs,
-        );
-      }
+    if (mediaKey !== null && (request.method === 'GET' || request.method === 'HEAD')) {
+      const mediaRes = await serveSapoMediaWithEdgeCache(request, env.MEDIA_BUCKET, mediaKey);
+      return recordSapoAnalytics(env, request, url.pathname, mediaRes, startMs);
     }
 
     // 3. Edge rate limit on public storefront API

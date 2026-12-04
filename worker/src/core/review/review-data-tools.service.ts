@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { parseCsvRecords, toCsv } from '../common/csv';
+import { parseCsvRecords, recordsToCsv } from '../common/csv';
 import { STRICT_EMAIL_RE, isValidPhone } from '../common/security/public-limits';
 import { CatalogProductStoreService } from '../catalog/catalog-product-store.service';
 import { MetafieldSyncPendingService } from '../database/metafield-sync-pending.service';
@@ -237,11 +237,14 @@ export class ReviewDataToolsService {
       'product_id', 'review_id', 'rating', 'author', 'title', 'content', 'email', 'phone',
       'status', 'verified', 'pinned', 'reply', 'created_at', 'media',
     ];
-    const csvRows = [header, ...records.map((record) => header.map((key) => record[key as keyof typeof record]))];
+    const csvBody = recordsToCsv(header, records, {
+      textColumns: ['product_id', 'review_id', 'phone'],
+      timestampColumns: ['created_at'],
+    });
     return {
       filename: `f1genz-reviews-${storeDomain}.csv`,
       contentType: 'text/csv; charset=utf-8',
-      body: toCsv(csvRows),
+      body: csvBody,
     };
   }
 
@@ -446,14 +449,17 @@ export class ReviewDataToolsService {
     let synced = 0;
     let queued = 0;
     for (const productId of productIds) {
-      await this.pending.markDirty(storeDomain, productId).catch(() => null);
       if (synced < INLINE_SUMMARY_SYNC) {
         const outcome = await this.reviewService
           .syncPublicSummaryMetafield(token, storeDomain, productId)
-          .catch(() => ({ synced: 0, queued: 1 }));
+          .catch(async () => {
+            await this.pending.markDirty(storeDomain, productId).catch(() => null);
+            return { synced: 0, queued: 1 };
+          });
         synced += outcome.synced;
         queued += outcome.queued;
       } else {
+        await this.pending.markDirty(storeDomain, productId).catch(() => null);
         queued += 1;
       }
     }

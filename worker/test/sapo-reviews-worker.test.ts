@@ -304,7 +304,8 @@ describe('f1genz-sapo-reviews-api Cloudflare Worker (StoreDO SQLite + Edge Cache
       headers: { Origin: 'https://f1genz-purity.mysapo.net' },
     });
     expect(preflightPublic.status).toBe(204);
-    expect(preflightPublic.headers.get('Access-Control-Allow-Origin')).toBe('https://f1genz-purity.mysapo.net');
+    expect(preflightPublic.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(preflightPublic.headers.get('Access-Control-Allow-Credentials')).toBeNull();
     expect(preflightPublic.headers.get('Access-Control-Allow-Headers')).toContain('X-Shop-Domain');
 
     const preflightAdminEvil = await SELF.fetch('https://api-sapo-reviews.f1genz.dev/api/reviews', {
@@ -951,6 +952,21 @@ describe('f1genz-sapo-reviews-api Cloudflare Worker (StoreDO SQLite + Edge Cache
     expect(verifyBody.storeDomain).toBe(STORE_DOMAIN);
     expect(verifyBody.handoffCode).toBeTruthy();
 
+    const newStore = 'chua-cai-dat.mysapo.net';
+    const newMsg = `store=${newStore}&timestamp=${ts}`;
+    const newHmac = createHmac('sha256', appEnv.SAPO_CLIENT_SECRET).update(newMsg, 'utf8').digest('base64');
+    const newVerifyRes = await SELF.fetch(
+      `https://api-sapo-reviews.f1genz.dev/api/oauth/install/login/verify-hmac?${newMsg}&hmac=${encodeURIComponent(newHmac)}`,
+    );
+    expect(newVerifyRes.status).toBe(200);
+    const newVerifyBody = (await newVerifyRes.json()) as { url?: string; reason?: string; handoffCode?: string };
+    expect(newVerifyBody.reason).toBe('install_required');
+    expect(newVerifyBody.handoffCode).toBeUndefined();
+    expect(newVerifyBody.url).toContain(`https://${newStore}/admin/oauth/authorize`);
+    expect(decodeURIComponent(newVerifyBody.url || '')).toContain(
+      'https://api-sapo-reviews.f1genz.dev/api/oauth/install/callback',
+    );
+
     const exchangeRes = await SELF.fetch('https://api-sapo-reviews.f1genz.dev/api/auth/session/exchange', {
       method: 'POST',
       headers: {
@@ -1577,6 +1593,64 @@ describe('f1genz-sapo-reviews-api Cloudflare Worker (StoreDO SQLite + Edge Cache
     });
     expect(res.status).toBe(401);
   });
+
+  it('exposes the review-request config and popup feed endpoints', async () => {
+    const headers = buildAdminHeaders();
+    const getUrl = 'https://api-sapo-reviews.f1genz.dev/api/admin/reviews/config/review-request';
+
+    const defaultRes = await SELF.fetch(getUrl, { headers });
+    expect(defaultRes.status).toBe(200);
+    const defaultMasked = await readData<Record<string, unknown>>(defaultRes);
+    expect(defaultMasked).toMatchObject({ enabled: false, backend: 'smtp', api_key_set: false });
+
+    const putRes = await SELF.fetch(getUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        enabled: true,
+        delay_days: 1,
+        smtp: { host: 'smtp.gmail.com', port: 465, user: 'shop@gmail.com', pass: 'route-secret-999', from_email: 'shop@gmail.com', tls: 'tls' },
+      }),
+    });
+    expect(putRes.status).toBe(200);
+    const putText = await putRes.text();
+    expect(putText).not.toContain('route-secret-999');
+    const saved = await readData<Record<string, unknown>>(await SELF.fetch(getUrl, { headers }));
+    expect(saved.enabled).toBe(true);
+    expect(saved.delay_days).toBe(1);
+    const savedSmtp = saved.smtp as Record<string, unknown>;
+    expect(savedSmtp.pass_set).toBe(true);
+
+    const spRes = await SELF.fetch('https://api-sapo-reviews.f1genz.dev/api/admin/reviews/widget-config', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ social_proof: { enabled: true, min_rating: 4, position: 'bottom-right' } }),
+    });
+    expect(spRes.status).toBe(200);
+    expect(JSON.stringify(await spRes.json())).toContain('bottom-right');
+
+    const feedRes = await SELF.fetch(`https://api-sapo-reviews.f1genz.dev/api/public/reviews/popup-feed?storeDomain=${STORE_DOMAIN}`);
+    expect(feedRes.status).toBe(200);
+    const feed = await readData<{ v: number; items: Array<Record<string, unknown>> }>(feedRes);
+    expect(feed.v).toBe(1);
+    expect(Array.isArray(feed.items)).toBe(true);
+    const allowedKeys: Record<string, true> = {
+      product_id: true,
+      product_title: true,
+      product_handle: true,
+      product_image: true,
+      review_image: true,
+      rating: true,
+      verified: true,
+      author: true,
+      excerpt: true,
+      created_at: true,
+    };
+    for (const item of feed.items) {
+      expect(Object.keys(item).every((key) => allowedKeys[key] === true)).toBe(true);
+      expect(Number(item.rating)).toBeGreaterThanOrEqual(4);
+    }
+  });
 });
 
 describe('Sapo install callback catalog backfill', () => {
@@ -1606,6 +1680,7 @@ describe('Sapo install callback catalog backfill', () => {
       { registerForInstall: async () => ({ status: 'registered' }) } as never,
       { writeStorefrontConfig: async () => undefined } as never,
       catalogSync as never,
+      { ensure: async () => ({ installed: true, src: 'loader.js' }) } as never,
     );
     return { service, catalogSync };
   };

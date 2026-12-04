@@ -5,6 +5,7 @@ import { randomBytes } from 'crypto';
 import { APP_ENV } from '../config/app-config.module';
 import type { AppEnv } from '../config/env.schema';
 import { NUMERIC_ID_RE } from '../common/security/public-limits';
+import { withDeadline } from '../common/deadline';
 import { RedisService } from '../redis/redis.service';
 import {
   UPLOAD_ERROR,
@@ -314,13 +315,15 @@ export class MediaService {
     if (!this.storageConfigured) throw new Error('Media storage is not configured');
     const query = new URLSearchParams({ prefix: OWN_PREFIX, limit: String(limit) });
     if (cursor) query.set('cursor', cursor);
-    const response = await fetch(`${this.env.R2_WORKER_URL}/list?${query.toString()}`, {
-      method: 'GET',
-      headers: { 'X-Upload-Token': this.env.R2_UPLOAD_SECRET },
-      signal: AbortSignal.timeout(STORAGE_REQUEST_TIMEOUT_MS),
+    const body: unknown = await withDeadline(STORAGE_REQUEST_TIMEOUT_MS, async (signal) => {
+      const response = await fetch(`${this.env.R2_WORKER_URL}/list?${query.toString()}`, {
+        method: 'GET',
+        headers: { 'X-Upload-Token': this.env.R2_UPLOAD_SECRET },
+        signal,
+      });
+      if (!response.ok) throw new Error(`Media list failed: HTTP ${response.status}`);
+      return response.json();
     });
-    if (!response.ok) throw new Error(`Media list failed: HTTP ${response.status}`);
-    const body: unknown = await response.json();
     const record = typeof body === 'object' && body !== null ? body : {};
     const rawObjects: unknown[] = 'objects' in record && Array.isArray(record.objects) ? record.objects : [];
     const objects: StoredMediaObject[] = [];
@@ -353,11 +356,13 @@ export class MediaService {
 
   private async deleteKey(key: string): Promise<boolean> {
     try {
-      const response = await fetch(`${this.env.R2_WORKER_URL}/${key}`, {
-        method: 'DELETE',
-        headers: { 'X-Upload-Token': this.env.R2_UPLOAD_SECRET },
-        signal: AbortSignal.timeout(STORAGE_REQUEST_TIMEOUT_MS),
-      });
+      const response = await withDeadline(STORAGE_REQUEST_TIMEOUT_MS, (signal) =>
+        fetch(`${this.env.R2_WORKER_URL}/${key}`, {
+          method: 'DELETE',
+          headers: { 'X-Upload-Token': this.env.R2_UPLOAD_SECRET },
+          signal,
+        }),
+      );
       if (!response.ok) {
         this.logger.warn(`Media delete rejected for ${key}: HTTP ${response.status}`);
         return false;

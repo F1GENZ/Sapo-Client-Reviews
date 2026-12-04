@@ -1,6 +1,68 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
+const SYNC_EXEC = Symbol('prismaSyncExec');
+
+type LazyPrismaPromise<T> = Promise<T> & {
+  [SYNC_EXEC]: () => T;
+};
+
+const createLazyOp = <T>(runSync: () => T): Promise<T> => {
+  let settled: Promise<T> | null = null;
+  const start = (): Promise<T> => {
+    if (!settled) {
+      try {
+        settled = Promise.resolve(runSync());
+      } catch (err) {
+        settled = Promise.reject(err);
+      }
+    }
+    return settled;
+  };
+  const promiseLike = {
+    [SYNC_EXEC]: runSync,
+    then<TResult1 = T, TResult2 = never>(
+      onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null,
+      onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+    ) {
+      return start().then(onfulfilled, onrejected);
+    },
+    catch<TResult = never>(onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null) {
+      return start().catch(onrejected);
+    },
+    finally(onfinally?: (() => void) | null) {
+      return start().finally(onfinally);
+    },
+    [Symbol.toStringTag]: 'PrismaPromise',
+  };
+  return promiseLike as unknown as LazyPrismaPromise<T>;
+};
+
+const STATUS_INDEXED_TABLES = new Set([
+  'AppInstall',
+  'WebhookEvent',
+  'review_products',
+  'qna_questions',
+  'outbound_webhook_deliveries',
+  'review_request_emails',
+]);
+
+const toNumericTimestamp = (val: unknown): number | null => {
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof val === 'bigint') {
+    const ms = Number(val);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  return null;
+};
+
+const isPlainFilterObject = (val: unknown): val is Record<string, unknown> =>
+  Boolean(val) && typeof val === 'object' && !Array.isArray(val) && !(val instanceof Date);
+
 export interface SqlStorageLike {
   exec(query: string, ...bindings: unknown[]): {
     toArray(): Array<Record<string, unknown>>;
@@ -426,6 +488,39 @@ export const MODEL_CONFIGS: Record<string, ModelConfig> = {
     createdAtType: 'date',
     updatedAtType: 'date',
   },
+  reviewRequestEmail: {
+    table: 'review_request_emails',
+    dateFields: ['runAt', 'sentAt', 'createdAt', 'updatedAt'],
+    bigIntFields: [],
+    intFields: ['attempts'],
+    boolFields: [],
+    jsonFields: ['productIds'],
+    defaults: {
+      status: () => 'queued',
+      attempts: () => 0,
+      orderCode: () => null,
+      customerName: () => null,
+      lastError: () => null,
+      sentAt: () => null,
+    },
+    uniqueKeys: [['id'], ['shopId', 'orderId']],
+    createdAtType: 'date',
+    updatedAtType: 'date',
+  },
+  aiHighlight: {
+    table: 'ai_highlights',
+    dateFields: ['attemptedAt', 'generatedAt', 'createdAt', 'updatedAt'],
+    bigIntFields: [],
+    intFields: ['reviewCount'],
+    boolFields: [],
+    jsonFields: ['pros', 'cons'],
+    defaults: {
+      reviewCount: () => 0,
+    },
+    uniqueKeys: [['id'], ['shopId', 'productId']],
+    createdAtType: 'date',
+    updatedAtType: 'date',
+  },
 };
 
 const toDate = (val: unknown): Date | null => {
@@ -680,8 +775,13 @@ export class PrismaSqliteService {
   readonly importRun: PrismaModelDelegate;
   readonly outboundWebhookEndpoint: PrismaModelDelegate;
   readonly outboundWebhookDelivery: PrismaModelDelegate;
+  readonly reviewRequestEmail: PrismaModelDelegate;
+  readonly aiHighlight: PrismaModelDelegate;
 
-  constructor(private readonly sql: SqlStorageLike) {
+  constructor(
+    private readonly sql: SqlStorageLike,
+    private readonly transactionSync?: <T>(fn: () => T) => T,
+  ) {
     this.initSchema();
     this.shop = this.createDelegate('shop');
     this.appInstall = this.createDelegate('appInstall');
@@ -698,6 +798,8 @@ export class PrismaSqliteService {
     this.importRun = this.createDelegate('importRun');
     this.outboundWebhookEndpoint = this.createDelegate('outboundWebhookEndpoint');
     this.outboundWebhookDelivery = this.createDelegate('outboundWebhookDelivery');
+    this.reviewRequestEmail = this.createDelegate('reviewRequestEmail');
+    this.aiHighlight = this.createDelegate('aiHighlight');
   }
 
   private initSchema(): void {
@@ -716,6 +818,7 @@ export class PrismaSqliteService {
         CREATE INDEX IF NOT EXISTS "idx_${cfg.table}_shopId" ON "${cfg.table}" ("shopId");
         CREATE INDEX IF NOT EXISTS "idx_${cfg.table}_storeDomain" ON "${cfg.table}" ("storeDomain");
         CREATE INDEX IF NOT EXISTS "idx_${cfg.table}_shop_product" ON "${cfg.table}" ("shopId", "productId");
+        ${STATUS_INDEXED_TABLES.has(cfg.table) ? `CREATE INDEX IF NOT EXISTS "idx_${cfg.table}_status" ON "${cfg.table}" ("status");` : ''}
       `);
     }
     this.sql.exec(`
@@ -733,21 +836,52 @@ export class PrismaSqliteService {
     const clauses: string[] = [];
     const params: unknown[] = [];
 
-    if (typeof where.id === 'string') {
-      clauses.push('"id" = ?');
-      params.push(where.id);
+    for (const col of ['id', 'shopId', 'storeDomain', 'productId', 'status'] as const) {
+      const cond = where[col];
+      if (typeof cond === 'string') {
+        clauses.push(`"${col}" = ?`);
+        params.push(cond);
+      } else if (isPlainFilterObject(cond) && Array.isArray(cond.in)) {
+        const strValues = cond.in.filter((v): v is string => typeof v === 'string');
+        if (strValues.length === 0) return [];
+        if (strValues.length === cond.in.length) {
+          clauses.push(`"${col}" IN (${strValues.map(() => '?').join(', ')})`);
+          params.push(...strValues);
+        }
+      }
     }
-    if (typeof where.shopId === 'string') {
-      clauses.push('"shopId" = ?');
-      params.push(where.shopId);
+
+    for (const col of ['createdAt', 'updatedAt'] as const) {
+      const cond = where[col];
+      if (!isPlainFilterObject(cond)) continue;
+      const gte = toNumericTimestamp(cond.gte);
+      if (gte !== null) {
+        clauses.push(`"${col}" >= ?`);
+        params.push(gte);
+      }
+      const gt = toNumericTimestamp(cond.gt);
+      if (gt !== null) {
+        clauses.push(`"${col}" > ?`);
+        params.push(gt);
+      }
+      const lte = toNumericTimestamp(cond.lte);
+      if (lte !== null) {
+        clauses.push(`"${col}" <= ?`);
+        params.push(lte);
+      }
+      const lt = toNumericTimestamp(cond.lt);
+      if (lt !== null) {
+        clauses.push(`"${col}" < ?`);
+        params.push(lt);
+      }
     }
-    if (typeof where.storeDomain === 'string') {
-      clauses.push('"storeDomain" = ?');
-      params.push(where.storeDomain);
-    }
-    if (typeof where.productId === 'string') {
-      clauses.push('"productId" = ?');
-      params.push(where.productId);
+
+    if (cfg.table === 'WebhookEvent' && typeof where.idempotencyKey === 'string') {
+      clauses.push(`json_extract("data", '$.idempotencyKey') = ?`);
+      params.push(where.idempotencyKey);
+    } else if (cfg.table === 'SubscriptionSnapshot' && typeof where.correlationKey === 'string') {
+      clauses.push(`json_extract("data", '$.correlationKey') = ?`);
+      params.push(where.correlationKey);
     }
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -781,8 +915,16 @@ export class PrismaSqliteService {
     const data = serializeRow(cfg, row);
 
     this.sql.exec(
-      `INSERT OR REPLACE INTO "${cfg.table}" ("id", "shopId", "storeDomain", "productId", "status", "createdAt", "updatedAt", "data")
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO "${cfg.table}" ("id", "shopId", "storeDomain", "productId", "status", "createdAt", "updatedAt", "data")
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT("id") DO UPDATE SET
+         "shopId" = excluded."shopId",
+         "storeDomain" = excluded."storeDomain",
+         "productId" = excluded."productId",
+         "status" = excluded."status",
+         "createdAt" = excluded."createdAt",
+         "updatedAt" = excluded."updatedAt",
+         "data" = excluded."data"`,
       id,
       shopId,
       storeDomain,
@@ -852,11 +994,26 @@ export class PrismaSqliteService {
     return hydrateRow(cfg, updated);
   }
 
-  private assertUniqueConstraints(cfg: ModelConfig, candidate: Record<string, unknown>, ignoreId?: string): void {
-    const allRows = this.loadModelRows(cfg);
+  private assertUniqueConstraints(
+    cfg: ModelConfig,
+    candidate: Record<string, unknown>,
+    ignoreId?: string,
+    existingRow?: Record<string, unknown>,
+  ): void {
     for (const uk of cfg.uniqueKeys) {
+      if (uk.length === 1 && uk[0] === 'id' && ignoreId !== undefined && valueEquals(candidate.id, ignoreId)) {
+        continue;
+      }
+      if (existingRow && uk.every((f) => valueEquals(existingRow[f], candidate[f]))) {
+        continue;
+      }
       if (uk.some((f) => candidate[f] === null || candidate[f] === undefined)) continue;
-      const conflict = allRows.find(
+      const ukWhere: Record<string, unknown> = {};
+      for (const f of uk) {
+        ukWhere[f] = candidate[f];
+      }
+      const matchedRows = this.loadModelRows(cfg, ukWhere);
+      const conflict = matchedRows.find(
         (r) => r.id !== ignoreId && uk.every((f) => valueEquals(r[f], candidate[f])),
       );
       if (conflict) {
@@ -1015,83 +1172,90 @@ export class PrismaSqliteService {
         }
         return out;
       },
-      create: async (args: PrismaQueryArgs) => {
-        const data = (args?.data && !Array.isArray(args.data) ? args.data : {}) as Record<string, unknown>;
-        const row = this.buildNewRow(cfg, data);
-        this.assertUniqueConstraints(cfg, row);
-        this.saveModelRow(cfg, row);
-        return projectRow(row, args?.select);
-      },
-      createMany: async (args: PrismaQueryArgs) => {
-        const items: Array<Record<string, unknown>> = Array.isArray(args?.data)
-          ? args.data
-          : args?.data
-            ? [args.data]
-            : [];
-        let count = 0;
-        for (const item of items) {
-          const row = this.buildNewRow(cfg, item);
-          try {
-            this.assertUniqueConstraints(cfg, row);
-            this.saveModelRow(cfg, row);
-            count += 1;
-          } catch (err) {
-            if (!args?.skipDuplicates) throw err;
+      create: (args: PrismaQueryArgs) =>
+        createLazyOp(() => {
+          const data = (args?.data && !Array.isArray(args.data) ? args.data : {}) as Record<string, unknown>;
+          const row = this.buildNewRow(cfg, data);
+          this.assertUniqueConstraints(cfg, row);
+          this.saveModelRow(cfg, row);
+          return projectRow(row, args?.select);
+        }),
+      createMany: (args: PrismaQueryArgs) =>
+        createLazyOp(() => {
+          const items: Array<Record<string, unknown>> = Array.isArray(args?.data)
+            ? args.data
+            : args?.data
+              ? [args.data]
+              : [];
+          let count = 0;
+          for (const item of items) {
+            const row = this.buildNewRow(cfg, item);
+            try {
+              this.assertUniqueConstraints(cfg, row);
+              this.saveModelRow(cfg, row);
+              count += 1;
+            } catch (err) {
+              if (!args?.skipDuplicates) throw err;
+            }
           }
-        }
-        return { count };
-      },
-      update: async (args: PrismaQueryArgs) => {
-        const rows = this.loadModelRows(cfg, args?.where);
-        const existing = rows[0];
-        if (!existing) {
-          throw new Prisma.PrismaClientKnownRequestError('Record to update not found.', { code: 'P2025' });
-        }
-        const data = (args?.data && !Array.isArray(args.data) ? args.data : {}) as Record<string, unknown>;
-        const updated = this.applyUpdateToRow(cfg, existing, data);
-        this.assertUniqueConstraints(cfg, updated, String(existing.id));
-        this.saveModelRow(cfg, updated);
-        return projectRow(updated, args?.select);
-      },
-      updateMany: async (args: PrismaQueryArgs) => {
-        const rows = this.loadModelRows(cfg, args?.where);
-        const data = (args?.data && !Array.isArray(args.data) ? args.data : {}) as Record<string, unknown>;
-        for (const existing of rows) {
+          return { count };
+        }),
+      update: (args: PrismaQueryArgs) =>
+        createLazyOp(() => {
+          const rows = this.loadModelRows(cfg, args?.where);
+          const existing = rows[0];
+          if (!existing) {
+            throw new Prisma.PrismaClientKnownRequestError('Record to update not found.', { code: 'P2025' });
+          }
+          const data = (args?.data && !Array.isArray(args.data) ? args.data : {}) as Record<string, unknown>;
           const updated = this.applyUpdateToRow(cfg, existing, data);
-          this.saveModelRow(cfg, updated);
-        }
-        return { count: rows.length };
-      },
-      upsert: async (args: PrismaQueryArgs) => {
-        const rows = this.loadModelRows(cfg, args?.where);
-        const existing = rows[0];
-        if (existing) {
-          const updated = this.applyUpdateToRow(cfg, existing, args?.update ?? {});
-          this.assertUniqueConstraints(cfg, updated, String(existing.id));
+          this.assertUniqueConstraints(cfg, updated, String(existing.id), existing);
           this.saveModelRow(cfg, updated);
           return projectRow(updated, args?.select);
-        }
-        const created = this.buildNewRow(cfg, args?.create ?? {});
-        this.assertUniqueConstraints(cfg, created);
-        this.saveModelRow(cfg, created);
-        return projectRow(created, args?.select);
-      },
-      delete: async (args: PrismaQueryArgs) => {
-        const rows = this.loadModelRows(cfg, args?.where);
-        const existing = rows[0];
-        if (!existing) {
-          throw new Prisma.PrismaClientKnownRequestError('Record to delete does not exist.', { code: 'P2025' });
-        }
-        this.sql.exec(`DELETE FROM "${cfg.table}" WHERE "id" = ?`, String(existing.id));
-        return projectRow(existing, args?.select);
-      },
-      deleteMany: async (args?: PrismaQueryArgs) => {
-        const rows = this.loadModelRows(cfg, args?.where);
-        for (const r of rows) {
-          this.sql.exec(`DELETE FROM "${cfg.table}" WHERE "id" = ?`, String(r.id));
-        }
-        return { count: rows.length };
-      },
+        }),
+      updateMany: (args: PrismaQueryArgs) =>
+        createLazyOp(() => {
+          const rows = this.loadModelRows(cfg, args?.where);
+          const data = (args?.data && !Array.isArray(args.data) ? args.data : {}) as Record<string, unknown>;
+          for (const existing of rows) {
+            const updated = this.applyUpdateToRow(cfg, existing, data);
+            this.saveModelRow(cfg, updated);
+          }
+          return { count: rows.length };
+        }),
+      upsert: (args: PrismaQueryArgs) =>
+        createLazyOp(() => {
+          const rows = this.loadModelRows(cfg, args?.where);
+          const existing = rows[0];
+          if (existing) {
+            const updated = this.applyUpdateToRow(cfg, existing, args?.update ?? {});
+            this.assertUniqueConstraints(cfg, updated, String(existing.id), existing);
+            this.saveModelRow(cfg, updated);
+            return projectRow(updated, args?.select);
+          }
+          const created = this.buildNewRow(cfg, args?.create ?? {});
+          this.assertUniqueConstraints(cfg, created);
+          this.saveModelRow(cfg, created);
+          return projectRow(created, args?.select);
+        }),
+      delete: (args: PrismaQueryArgs) =>
+        createLazyOp(() => {
+          const rows = this.loadModelRows(cfg, args?.where);
+          const existing = rows[0];
+          if (!existing) {
+            throw new Prisma.PrismaClientKnownRequestError('Record to delete does not exist.', { code: 'P2025' });
+          }
+          this.sql.exec(`DELETE FROM "${cfg.table}" WHERE "id" = ?`, String(existing.id));
+          return projectRow(existing, args?.select);
+        }),
+      deleteMany: (args?: PrismaQueryArgs) =>
+        createLazyOp(() => {
+          const rows = this.loadModelRows(cfg, args?.where);
+          for (const r of rows) {
+            this.sql.exec(`DELETE FROM "${cfg.table}" WHERE "id" = ?`, String(r.id));
+          }
+          return { count: rows.length };
+        }),
     };
   }
 
@@ -1164,7 +1328,16 @@ export class PrismaSqliteService {
   }
 
   async $transaction<T>(arg: Array<Promise<unknown>> | ((tx: PrismaSqliteService) => Promise<T>)): Promise<T> {
+    const runAtomic = <R>(fn: () => R): R => (this.transactionSync ? this.transactionSync(fn) : fn());
     if (Array.isArray(arg)) {
+      const allSync = arg.every(
+        (item) => Boolean(item) && typeof (item as unknown as Record<symbol, unknown>)[SYNC_EXEC] === 'function',
+      );
+      if (allSync) {
+        return runAtomic(() =>
+          arg.map((item) => (item as unknown as LazyPrismaPromise<unknown>)[SYNC_EXEC]()),
+        ) as unknown as T;
+      }
       return (await Promise.all(arg)) as unknown as T;
     }
     return await arg(this);

@@ -1,11 +1,9 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { catalogLabels } from '../catalog/product-label';
 import type { CatalogLabel } from '../catalog/product-label';
 import { runSection } from '../health/degraded-section';
 import { ReviewProductStoreService } from '../review/review-product-store.service';
-import { UNREPLIED_WHERE } from '../review/review-where';
 import { QnaStoreService } from '../qna/qna-store.service';
 
 type ProductStat = {
@@ -69,7 +67,6 @@ const ATTENTION_LIMIT = 5;
 const PRODUCT_STATS_LIMIT = 500;
 const LOW_RATING_THRESHOLD = 4;
 const LOW_RATING_MIN_APPROVED = 3;
-const ANSWERED_WHERE: Prisma.QnaQuestionWhereInput = { answer: { not: null }, NOT: { answer: '' } };
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
 
@@ -94,67 +91,204 @@ export class DashboardService {
     const shopId = install.shopId;
     const degraded: string[] = [];
 
-    const [reviewStats, qnaStats, qnaStatus, recentReviews, recentQuestions, unrepliedCount, reviewTrend, products] =
-      await Promise.all([
-        runSection(this.logger, 'reviewStats', degraded, () => this.reviewStore.getStatsForShop(shopId)),
-        runSection(this.logger, 'qnaStats', degraded, () => this.qnaStore.getStats(shopId)),
-        runSection(this.logger, 'qnaStatusCounts', degraded, () => this.qnaStore.getStatusCounts(shopId)),
-        runSection(this.logger, 'recentReviews', degraded, () =>
-          this.reviewStore.getAllReviews(shopId, { page: 0, size: RECENT_LIMIT, sort: 'newest' }),
-        ),
-        runSection(this.logger, 'recentQuestions', degraded, () =>
-          this.qnaStore.getAllQuestions(shopId, { page: 0, size: RECENT_LIMIT, sort: 'newest' }),
-        ),
-        runSection(this.logger, 'unreplied', degraded, () =>
-          this.prisma.reviewProduct.count({ where: { AND: [{ shopId }, UNREPLIED_WHERE] } }),
-        ),
-        runSection(this.logger, 'reviewTrend', degraded, () => this.loadReviewTrend(shopId)),
-        runSection(this.logger, 'productStats', degraded, () => this.loadProductStats(shopId)),
-      ]);
+    const [allReviews, allQuestions] = await Promise.all([
+      runSection(this.logger, 'reviewStats', degraded, () =>
+        this.prisma.reviewProduct.findMany({ where: { shopId } }),
+      ),
+      runSection(this.logger, 'qnaStats', degraded, () =>
+        this.prisma.qnaQuestion.findMany({ where: { shopId } }),
+      ),
+    ]);
 
-    const recentReviewItems = recentReviews?.items ?? [];
-    const recentQuestionItems = recentQuestions?.items ?? [];
+    const reviewRows = allReviews ?? [];
+    const questionRows = allQuestions ?? [];
+
+    const statusCounts = { approved: 0, pending: 0, hidden: 0, spam: 0, unreplied: 0 };
+    const globalDist: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    let verifiedCount = 0;
+    let withMediaCount = 0;
+    let approvedRatingSum = 0;
+    let approvedRatingCount = 0;
+    const { startMs, dates } = this.trendWindow();
+    const trendByDay = new Map<string, number>();
+
+    type ProductAgg = {
+      productId: string;
+      storedTitle: string;
+      storedImage: string | null;
+      reviewCount: number;
+      approvedCount: number;
+      approvedRatingSum: number;
+      qnaTotal: number;
+      qnaAnswered: number;
+    };
+    const productMap = new Map<string, ProductAgg>();
+    const ensureProd = (productId: string): ProductAgg => {
+      let entry = productMap.get(productId);
+      if (!entry) {
+        entry = {
+          productId,
+          storedTitle: '',
+          storedImage: null,
+          reviewCount: 0,
+          approvedCount: 0,
+          approvedRatingSum: 0,
+          qnaTotal: 0,
+          qnaAnswered: 0,
+        };
+        productMap.set(productId, entry);
+      }
+      return entry;
+    };
+
+    const reviewProductIds = new Set<string>();
+    for (const r of reviewRows) {
+      reviewProductIds.add(r.productId);
+      const st = String(r.status || '');
+      if (st === 'approved') statusCounts.approved += 1;
+      else if (st === 'pending') statusCounts.pending += 1;
+      else if (st === 'hidden') statusCounts.hidden += 1;
+      else if (st === 'spam') statusCounts.spam += 1;
+      if (!r.reply || r.reply.trim() === '') statusCounts.unreplied += 1;
+      if (r.verified) verifiedCount += 1;
+      if (r.media !== null && r.media !== undefined && (!Array.isArray(r.media) || r.media.length > 0)) {
+        withMediaCount += 1;
+      }
+
+      const agg = ensureProd(r.productId);
+      agg.reviewCount += 1;
+      if (r.productTitle && r.productTitle > agg.storedTitle) agg.storedTitle = r.productTitle;
+      if (r.productImage && (!agg.storedImage || r.productImage > agg.storedImage)) agg.storedImage = r.productImage;
+
+      if (st === 'approved') {
+        const rating = Number(r.rating) || 0;
+        approvedRatingSum += rating;
+        approvedRatingCount += 1;
+        agg.approvedCount += 1;
+        agg.approvedRatingSum += rating;
+        if (rating >= 1 && rating <= 5) globalDist[rating] = (globalDist[rating] ?? 0) + 1;
+      }
+
+      const createdMs = Number(r.createdAt ?? 0n);
+      if (createdMs >= startMs) {
+        const day = new Date(createdMs + VN_OFFSET_MS).toISOString().slice(0, 10);
+        trendByDay.set(day, (trendByDay.get(day) ?? 0) + 1);
+      }
+    }
+
+    let qnaPending = 0;
+    let qnaHidden = 0;
+    let totalAnswered = 0;
+    for (const q of questionRows) {
+      const st = String(q.status || '');
+      if (st === 'pending') qnaPending += 1;
+      else if (st === 'hidden') qnaHidden += 1;
+      const isAnswered = typeof q.answer === 'string' && q.answer.length > 0;
+      if (isAnswered) totalAnswered += 1;
+
+      const agg = ensureProd(q.productId);
+      agg.qnaTotal += 1;
+      if (isAnswered) agg.qnaAnswered += 1;
+      if (q.productTitle && q.productTitle > agg.storedTitle) agg.storedTitle = q.productTitle;
+      if (q.productImage && (!agg.storedImage || q.productImage > agg.storedImage)) agg.storedImage = q.productImage;
+    }
+
+    const recentReviewItems = [...reviewRows]
+      .sort((a, b) => Number(b.createdAt ?? 0n) - Number(a.createdAt ?? 0n))
+      .slice(0, RECENT_LIMIT);
+    const recentQuestionItems = [...questionRows]
+      .sort((a, b) => Number(b.createdAt ?? 0n) - Number(a.createdAt ?? 0n))
+      .slice(0, RECENT_LIMIT);
+
+    const allProductRows = [...productMap.values()].map((entry) => ({
+      productId: entry.productId,
+      storedTitle: entry.storedTitle,
+      storedImage: entry.storedImage,
+      reviewCount: entry.reviewCount,
+      approvedCount: entry.approvedCount,
+      avgRating: round1(entry.approvedCount > 0 ? entry.approvedRatingSum / entry.approvedCount : 0),
+      qnaTotal: entry.qnaTotal,
+      qnaUnanswered: Math.max(0, entry.qnaTotal - entry.qnaAnswered),
+    }));
+
+    const attentionEntries = allProductRows
+      .map((row) => {
+        const lowRating = row.approvedCount >= LOW_RATING_MIN_APPROVED && row.avgRating < LOW_RATING_THRESHOLD;
+        const unanswered = row.qnaUnanswered > 0;
+        if (!lowRating && !unanswered) return null;
+        const reason: AttentionProduct['reason'] = lowRating && unanswered ? 'mixed' : lowRating ? 'low_rating' : 'unanswered_qna';
+        return { row, reason };
+      })
+      .filter((entry): entry is { row: (typeof allProductRows)[number]; reason: AttentionProduct['reason'] } => entry !== null)
+      .sort((a, b) =>
+        Number(b.reason === 'mixed') - Number(a.reason === 'mixed') ||
+        b.row.qnaUnanswered - a.row.qnaUnanswered ||
+        a.row.avgRating - b.row.avgRating,
+      )
+      .slice(0, ATTENTION_LIMIT);
+
+    const rankedRows = [...allProductRows]
+      .sort((a, b) => b.reviewCount + b.qnaTotal - (a.reviewCount + a.qnaTotal) || a.productId.localeCompare(b.productId))
+      .slice(0, PRODUCT_STATS_LIMIT);
+
     const labels = await runSection(this.logger, 'catalogLabels', degraded, () =>
       catalogLabels(
         this.prisma,
         shopId,
-        [...recentReviewItems, ...recentQuestionItems].map((row) => row.productId),
+        [
+          ...recentReviewItems.map((row) => row.productId),
+          ...recentQuestionItems.map((row) => row.productId),
+          ...rankedRows.map((row) => row.productId),
+          ...attentionEntries.map((entry) => entry.row.productId),
+        ],
       ),
     );
     const labelOf = (productId: string): CatalogLabel | undefined => labels?.get(productId);
 
-    const totalReviews = reviewStats?.totalReviews ?? 0;
-    const totalQuestions = qnaStats?.total ?? 0;
-    const totalAnswered = qnaStats?.answered ?? 0;
+    const productStats: ProductStat[] = rankedRows.map((row) => ({
+      productId: row.productId,
+      title: labelOf(row.productId)?.title || row.storedTitle,
+      image: labelOf(row.productId)?.image || row.storedImage,
+      reviewCount: row.reviewCount,
+      avgRating: row.avgRating,
+      qnaTotal: row.qnaTotal,
+      qnaUnanswered: row.qnaUnanswered,
+    }));
+    const attentionProducts: AttentionProduct[] = attentionEntries.map(({ row, reason }) => ({
+      productId: row.productId,
+      title: labelOf(row.productId)?.title || row.storedTitle,
+      image: labelOf(row.productId)?.image || row.storedImage,
+      reviewAvg: row.avgRating,
+      reviewCount: row.reviewCount,
+      qnaUnanswered: row.qnaUnanswered,
+      reason,
+    }));
+
+    const totalReviews = reviewRows.length;
+    const totalQuestions = questionRows.length;
     const totalUnanswered = Math.max(0, totalQuestions - totalAnswered);
-    const storedCounts: Partial<Record<string, number>> = reviewStats?.statusCounts ?? {};
-    const productStats = products?.productStats ?? [];
+    const globalAvg = approvedRatingCount > 0 ? round1(approvedRatingSum / approvedRatingCount) : 0;
+    const reviewTrend = dates.map((date) => ({ date, count: trendByDay.get(date) ?? 0 }));
 
     return {
-      productCount: reviewStats?.productCount ?? 0,
+      productCount: reviewProductIds.size,
       totalReviews,
       totalQuestions,
       totalAnswered,
       totalUnanswered,
       responseRate: totalQuestions ? Math.round((totalAnswered / totalQuestions) * 100) : 0,
-      globalAvg: reviewStats?.globalAvg ?? 0,
-      globalDist: reviewStats?.globalDist ?? { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
-      statusCounts: {
-        approved: storedCounts.approved ?? 0,
-        pending: storedCounts.pending ?? 0,
-        hidden: storedCounts.hidden ?? 0,
-        spam: storedCounts.spam ?? 0,
-        unreplied: unrepliedCount ?? storedCounts.unreplied ?? 0,
-      },
+      globalAvg,
+      globalDist,
+      statusCounts,
       qnaStatusCounts: {
         all: totalQuestions,
-        pending: qnaStatus?.pending ?? 0,
-        hidden: qnaStatus?.hidden ?? 0,
+        pending: qnaPending,
+        hidden: qnaHidden,
         answered: totalAnswered,
         unanswered: totalUnanswered,
       },
-      verifiedCount: reviewStats?.verifiedCount ?? 0,
-      withMediaCount: reviewStats?.withMediaCount ?? 0,
+      verifiedCount,
+      withMediaCount,
       rankedProducts: productStats
         .filter((p) => p.reviewCount > 0)
         .sort((a, b) => b.reviewCount - a.reviewCount)
@@ -187,8 +321,8 @@ export class DashboardService {
         productId: q.productId,
         productTitle: labelOf(q.productId)?.title || q.productTitle || undefined,
       })),
-      reviewTrend: reviewTrend ?? this.emptyTrend(),
-      attentionProducts: products?.attentionProducts ?? [],
+      reviewTrend,
+      attentionProducts,
       productStats,
       degraded: [...degraded].sort(),
       lastUpdated: new Date().toISOString(),
@@ -202,123 +336,5 @@ export class DashboardService {
       new Date(startLocal + index * DAY_MS).toISOString().slice(0, 10),
     );
     return { startMs: startLocal - VN_OFFSET_MS, dates };
-  }
-
-  private emptyTrend(): Array<{ date: string; count: number }> {
-    return this.trendWindow().dates.map((date) => ({ date, count: 0 }));
-  }
-
-  private async loadReviewTrend(shopId: string): Promise<Array<{ date: string; count: number }>> {
-    const { startMs, dates } = this.trendWindow();
-    const rows = await this.prisma.$queryRaw<Array<{ day: string; count: number }>>(Prisma.sql`
-      SELECT to_char(to_timestamp("created_at" / 1000.0) AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
-             COUNT(*)::int AS count
-      FROM "review_products"
-      WHERE "shop_id" = ${shopId} AND "created_at" >= ${BigInt(startMs)}
-      GROUP BY 1
-    `);
-    const byDay = new Map(rows.map((row) => [row.day, Number(row.count)]));
-    return dates.map((date) => ({ date, count: byDay.get(date) ?? 0 }));
-  }
-
-  private async loadProductStats(
-    shopId: string,
-  ): Promise<{ productStats: ProductStat[]; attentionProducts: AttentionProduct[] }> {
-    const [reviewGroups, approvedGroups, qnaGroups, answeredGroups] = await Promise.all([
-      this.prisma.reviewProduct.groupBy({
-        by: ['productId'],
-        where: { shopId },
-        _count: { _all: true },
-        _max: { productTitle: true, productImage: true },
-      }),
-      this.prisma.reviewProduct.groupBy({
-        by: ['productId'],
-        where: { shopId, status: 'approved' },
-        _count: { _all: true },
-        _avg: { rating: true },
-      }),
-      this.prisma.qnaQuestion.groupBy({
-        by: ['productId'],
-        where: { shopId },
-        _count: { _all: true },
-        _max: { productTitle: true, productImage: true },
-      }),
-      this.prisma.qnaQuestion.groupBy({
-        by: ['productId'],
-        where: { AND: [{ shopId }, ANSWERED_WHERE] },
-        _count: { _all: true },
-      }),
-    ]);
-
-    const approved = new Map(approvedGroups.map((g) => [g.productId, { count: g._count._all, avg: g._avg.rating ?? 0 }]));
-    const answered = new Map(answeredGroups.map((g) => [g.productId, g._count._all]));
-    const reviews = new Map(reviewGroups.map((g) => [g.productId, g]));
-    const questions = new Map(qnaGroups.map((g) => [g.productId, g]));
-
-    const ids = Array.from(new Set([...reviews.keys(), ...questions.keys()]));
-    const rows = ids.map((productId) => {
-      const review = reviews.get(productId);
-      const question = questions.get(productId);
-      const qnaTotal = question?._count._all ?? 0;
-      return {
-        productId,
-        storedTitle: review?._max.productTitle || question?._max.productTitle || '',
-        storedImage: review?._max.productImage || question?._max.productImage || null,
-        reviewCount: review?._count._all ?? 0,
-        approvedCount: approved.get(productId)?.count ?? 0,
-        avgRating: round1(approved.get(productId)?.avg ?? 0),
-        qnaTotal,
-        qnaUnanswered: Math.max(0, qnaTotal - (answered.get(productId) ?? 0)),
-      };
-    });
-
-    const attention = rows
-      .map((row) => {
-        const lowRating = row.approvedCount >= LOW_RATING_MIN_APPROVED && row.avgRating < LOW_RATING_THRESHOLD;
-        const unanswered = row.qnaUnanswered > 0;
-        if (!lowRating && !unanswered) return null;
-        const reason: AttentionProduct['reason'] = lowRating && unanswered ? 'mixed' : lowRating ? 'low_rating' : 'unanswered_qna';
-        return { row, reason };
-      })
-      .filter((entry): entry is { row: (typeof rows)[number]; reason: AttentionProduct['reason'] } => entry !== null)
-      .sort((a, b) =>
-        Number(b.reason === 'mixed') - Number(a.reason === 'mixed') ||
-        b.row.qnaUnanswered - a.row.qnaUnanswered ||
-        a.row.avgRating - b.row.avgRating,
-      )
-      .slice(0, ATTENTION_LIMIT);
-
-    const ranked = [...rows]
-      .sort((a, b) => b.reviewCount + b.qnaTotal - (a.reviewCount + a.qnaTotal) || a.productId.localeCompare(b.productId))
-      .slice(0, PRODUCT_STATS_LIMIT);
-
-    const labels = await catalogLabels(
-      this.prisma,
-      shopId,
-      [...ranked.map((row) => row.productId), ...attention.map((entry) => entry.row.productId)],
-    );
-    const titleOf = (row: (typeof rows)[number]): string => labels.get(row.productId)?.title || row.storedTitle;
-    const imageOf = (row: (typeof rows)[number]): string | null => labels.get(row.productId)?.image || row.storedImage;
-
-    return {
-      productStats: ranked.map((row) => ({
-        productId: row.productId,
-        title: titleOf(row),
-        image: imageOf(row),
-        reviewCount: row.reviewCount,
-        avgRating: row.avgRating,
-        qnaTotal: row.qnaTotal,
-        qnaUnanswered: row.qnaUnanswered,
-      })),
-      attentionProducts: attention.map(({ row, reason }) => ({
-        productId: row.productId,
-        title: titleOf(row),
-        image: imageOf(row),
-        reviewAvg: row.avgRating,
-        reviewCount: row.reviewCount,
-        qnaUnanswered: row.qnaUnanswered,
-        reason,
-      })),
-    };
   }
 }

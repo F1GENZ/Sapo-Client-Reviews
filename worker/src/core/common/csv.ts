@@ -81,14 +81,62 @@ export const parseCsv = (input: string): CsvRecord[] => {
 
 const needsQuotes = (value: string): boolean => /[",;\t\n\r]/.test(value) || /^\s|\s$/.test(value);
 
+const CSV_BOM = '\uFEFF';
+const FORMULA_LEAD_RE = /^[=+\-@\t\r]/;
+const FORMULA_QUOTED_RE = /^'([=+\-@\t\r])/;
+const TEXT_CELL_RE = /^="(\d+)"$/;
+const DIGITS_RE = /^\d+$/;
+
+const quote = (text: string): string =>
+  needsQuotes(text) ? `${QUOTE}${text.split(QUOTE).join(`${QUOTE}${QUOTE}`)}${QUOTE}` : text;
+
 export const toCsvValue = (value: unknown): string => {
   if (value === null || value === undefined) return '';
   const text = String(value);
-  return needsQuotes(text) ? `${QUOTE}${text.split(QUOTE).join(`${QUOTE}${QUOTE}`)}${QUOTE}` : text;
+  return quote(typeof value === 'string' && FORMULA_LEAD_RE.test(text) ? `'${text}` : text);
+};
+
+const toCsvTextCell = (value: unknown): string => {
+  const text = value === null || value === undefined ? '' : String(value);
+  return DIGITS_RE.test(text) ? quote(`="${text}"`) : toCsvValue(value);
+};
+
+const toCsvTimestamp = (value: unknown): unknown => {
+  const ms = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  if (!Number.isFinite(ms) || ms <= 0 || ms > 8.64e15) return value ?? '';
+  return new Date(ms).toISOString();
 };
 
 export const toCsv = (rows: Array<Array<unknown>>): string =>
-  `${rows.map((row) => row.map(toCsvValue).join(',')).join('\r\n')}\r\n`;
+  `${CSV_BOM}${rows.map((row) => row.map(toCsvValue).join(',')).join('\r\n')}\r\n`;
+
+export type RecordsToCsvOptions = {
+  textColumns: readonly string[];
+  timestampColumns: readonly string[];
+};
+
+export const recordsToCsv = (
+  header: readonly string[],
+  records: ReadonlyArray<Record<string, unknown>>,
+  options: RecordsToCsvOptions,
+): string => {
+  const lines = records.map((record) =>
+    header
+      .map((key) => {
+        const value = record[key];
+        if (options.textColumns.includes(key)) return toCsvTextCell(value);
+        if (options.timestampColumns.includes(key)) return toCsvValue(toCsvTimestamp(value));
+        return toCsvValue(value);
+      })
+      .join(','),
+  );
+  return `${CSV_BOM}${[header.map(toCsvValue).join(','), ...lines].join('\r\n')}\r\n`;
+};
+
+const decodeCsvCell = (cell: string): string => {
+  const wrapped = TEXT_CELL_RE.exec(cell);
+  return wrapped ? wrapped[1] : cell.replace(FORMULA_QUOTED_RE, '$1');
+};
 
 export const parseCsvRecords = (input: string): Array<Record<string, string>> => {
   const rows = parseCsv(input);
@@ -97,7 +145,7 @@ export const parseCsvRecords = (input: string): Array<Record<string, string>> =>
   return rows.slice(1).map((row) => {
     const record: Record<string, string> = {};
     header.forEach((key, index) => {
-      if (key) record[key] = (row[index] ?? '').trim();
+      if (key) record[key] = decodeCsvCell((row[index] ?? '').trim());
     });
     return record;
   });

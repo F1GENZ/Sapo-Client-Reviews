@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { withDeadline } from '../common/deadline';
 export type AddressResolver = (hostname: string) => Promise<string[]>;
 
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
@@ -136,13 +137,15 @@ const DOH_TIMEOUT_MS = 3000;
 
 const resolveViaDoh = async (hostname: string, type: 'A' | 'AAAA'): Promise<string[]> => {
   const wanted = type === 'A' ? 1 : 28;
-  const res = await fetch(`${DOH_ENDPOINT}?name=${encodeURIComponent(hostname)}&type=${type}`, {
-    headers: { accept: 'application/dns-json' },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
+  const body = await withDeadline(DOH_TIMEOUT_MS, async (signal) => {
+    const res = await fetch(`${DOH_ENDPOINT}?name=${encodeURIComponent(hostname)}&type=${type}`, {
+      headers: { accept: 'application/dns-json' },
+      redirect: 'manual',
+      signal,
+    });
+    if (!res.ok) throw new Error(`DoH answered HTTP ${res.status}`);
+    return (await res.json()) as { Answer?: Array<{ type?: number; data?: string }> };
   });
-  if (!res.ok) throw new Error(`DoH answered HTTP ${res.status}`);
-  const body = (await res.json()) as { Answer?: Array<{ type?: number; data?: string }> };
   return (body.Answer ?? [])
     .filter((a) => a.type === wanted && typeof a.data === 'string')
     .map((a) => a.data as string);

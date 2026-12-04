@@ -13,7 +13,7 @@ const KB = 1024;
 const budgets = {
   initialJsGzip: 120 * KB,
   singleJsGzip: 190 * KB,
-  storefrontJsGzip: 30 * KB,
+  storefrontJsGzip: 36 * KB,
   storefrontCssGzip: 8 * KB,
 };
 

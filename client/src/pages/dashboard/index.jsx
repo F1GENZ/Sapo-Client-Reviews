@@ -541,7 +541,7 @@ const DashboardPage = () => {
                   <div>
                     <Text strong>Gắn widget vào theme</Text>
                     <div>
-                      <Text type="secondary">Thêm snippet vào trang sản phẩm theo hướng dẫn kỹ thuật.</Text>
+                      <Text type="secondary">Khối đánh giá và badge dán tay theo hướng dẫn kỹ thuật.</Text>
                     </div>
                     <Link to={buildRoute("/dev")}>Mở hướng dẫn kỹ thuật →</Link>
                   </div>
