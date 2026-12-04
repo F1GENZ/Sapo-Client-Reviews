@@ -56,8 +56,8 @@ function readDtoFields(relativeFile, className) {
   return fields;
 }
 
-const WIDGET_FIELDS = readDtoFields("src/review/dto/update-widget-config.dto.ts", "UpdateWidgetConfigDto");
-const SPAM_FIELDS = readDtoFields("src/review/dto/update-spam-config.dto.ts", "UpdateSpamConfigDto");
+const WIDGET_FIELDS = readDtoFields("worker/src/core/review/dto/update-widget-config.dto.ts", "UpdateWidgetConfigDto");
+const SPAM_FIELDS = readDtoFields("worker/src/core/review/dto/update-spam-config.dto.ts", "UpdateSpamConfigDto");
 
 // The tab strip scrolls under the pointer when its target sits at the overflow edge, so tabs are opened with the keyboard, which is also the accessible path.
 async function openTabByKeyboard(page, name) {
@@ -145,6 +145,19 @@ function seedState() {
     ],
     widgetConfig: { titleText: "Đánh giá sản phẩm", showTitle: true, showDate: true, showFilter: true, showSort: true },
     spamConfig: { blockedWords: [], maxContentLength: 5000 },
+    reviewRequest: {
+      enabled: false,
+      backend: "smtp",
+      smtp: null,
+      api_key_set: false,
+      api_key_hint: "",
+      from_email: "",
+      from_name: "",
+      delay_days: 3,
+      discount_code: "",
+      subject_tpl: "",
+      body_tpl: "",
+    },
     persisted: { widgetPuts: [], spamPuts: [], imports: [], dropped: [] },
     handoffs: new Map(),
     exchanges: 0,
@@ -294,9 +307,6 @@ function adminApi(state, overrides = {}) {
     }
     if (pathname === "/api/admin/dashboard/overview") return ok(overview(state));
     if (pathname === "/api/admin/products" && method === "GET") return ok({ products: PRODUCTS, total: PRODUCTS.length });
-    if (pathname === "/api/admin/script-tag" && method === "GET") {
-      return ok({ installed: false, src: "https://api-sapo-reviews.f1genz.dev/storefront/f1genz-storefront.js?storeDomain=" + STORE });
-    }
     if (pathname === "/api/admin/ops/health") {
       return ok({
         storeDomain: STORE,
@@ -328,6 +338,21 @@ function adminApi(state, overrides = {}) {
         state.spamConfig = { ...state.spamConfig, ...accepted };
       }
       return ok(state.spamConfig);
+    }
+    if (pathname === "/api/admin/reviews/config/review-request") {
+      if (method === "PUT" || method === "PATCH") {
+        const next = { ...state.reviewRequest, ...(payload || {}) };
+        if (payload?.api_key) {
+          next.api_key_set = true;
+          delete next.api_key;
+        }
+        if (payload?.smtp && typeof payload.smtp === "object") {
+          const { pass, ...smtp } = payload.smtp;
+          next.smtp = { ...(next.smtp || {}), ...smtp, pass_set: Boolean(pass) || Boolean(next.smtp?.pass_set) };
+        }
+        state.reviewRequest = next;
+      }
+      return ok(state.reviewRequest);
     }
     if (pathname === "/api/admin/reviews/bulk" && method === "POST") {
       const items = Array.isArray(payload.items) ? payload.items : [];
@@ -1141,35 +1166,25 @@ async function main() {
     });
 
     console.log("\n--- install guide ---");
-    const expandAllPanels = async (page) => {
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        const closed = page.locator('.ant-collapse-header[aria-expanded="false"]');
-        if ((await closed.count()) === 0) return;
-        await closed.first().click();
-      }
-      throw new Error("a collapse panel never opened");
-    };
     const normalizeBlock = (text) => String(text).replace(/\r\n/g, "\n").trim();
 
-    await scenario("G1", "the Dev guide carries the auto-install card and the three manual steps: loader, widget, badge, plus the checks", async ({ page }) => {
+    await scenario("G1", "the Dev guide carries the two manual steps, widget and badge, plus the checks", async ({ page }) => {
       await go(page, withStore("/dev"));
       await expectVisible(page.getByRole("heading", { level: 4, name: "Hướng dẫn kỹ thuật" }), "technical guide title");
-      await expandAllPanels(page);
       const blocks = (await page.$$eval("pre", (nodes) => nodes.map((node) => node.textContent || ""))).map(normalizeBlock);
-      const loader = blocks.find((block) => block.includes("__F1GENZ_STOREFRONT_CONFIG"));
-      assert.ok(loader, "no code block shows the loader");
-      assert.ok(loader.includes(`storeDomain: "${STORE}"`), `the loader block lacks the store domain: ${loader}`);
+      assert.ok(!blocks.some((block) => block.includes("__F1GENZ_STOREFRONT_CONFIG")), "the guide still asks for a manual loader");
       const widget = blocks.find((block) => block.startsWith("<f1genz-reviews"));
       assert.ok(widget, "no code block shows the reviews widget");
       assert.match(widget, /product-id="\{\{ product\.id \}\}"/);
       const badge = blocks.find((block) => block.startsWith("<f1genz-rating-badge"));
       assert.ok(badge, "no code block shows the rating badge");
-      assert.ok(!blocks.some((block) => block.includes("f1genz-curated-slider") || block.includes("f1genz-product-schema")), "the manual steps still show the schema or slider that auto-install now owns");
-      assert.equal(await page.locator(".ant-collapse-item").count(), 3, "the manual paste section must have exactly three steps");
+      assert.ok(!blocks.some((block) => block.includes("f1genz-curated-slider") || block.includes("f1genz-product-schema")), "the manual steps still show the schema or slider");
+      assert.equal(await page.locator("[data-step]").count(), 2, "the manual paste section must have exactly two steps");
       const prose = (await page.locator(".f1g-dev-page .ant-typography").allInnerTexts()).join("\n");
-      for (const needle of ["JSON-LD", "dải đánh giá nổi bật", "No API URL", "Offers"]) {
+      for (const needle of ["No API URL", "Offers", "Rich Results Test"]) {
         assert.ok(prose.includes(needle), `the explanatory text never mentions ${needle}`);
       }
+      assert.ok(!(await page.locator("body").innerText()).includes("Loader CSS/JS tự động"), "the loader card is still rendered");
     });
 
     await scenario("G2", "the operations guide starts with the theme step, links to the Dev guide and names offers", async ({ page }) => {
@@ -1185,60 +1200,10 @@ async function main() {
       assert.equal(new URL(page.url()).searchParams.get("storeDomain"), STORE, "the link dropped the store");
     });
 
-    await scenario("G3", "the Dev guide with every panel open does not overflow at 375px", { viewport: { width: 375, height: 800 } }, async ({ page }) => {
+    await scenario("G3", "the Dev guide does not overflow at 375px", { viewport: { width: 375, height: 800 } }, async ({ page }) => {
       await go(page, withStore("/dev"));
-      await expandAllPanels(page);
-      await assertNoHorizontalOverflow(page, "/dev with every panel open");
+      await assertNoHorizontalOverflow(page, "/dev");
     });
-
-    await scenario("G4", "the Dev guide shows the Script Tag loader card and reads its status", async ({ page, requests }) => {
-      await go(page, withStore("/dev"));
-      await expectText(page, "Loader CSS/JS tự động", "loader card on the dev guide");
-      assert(requests.some((r) => r.pathname === "/api/admin/script-tag"), "the loader status was not requested");
-      await expectVisible(page.getByRole("button", { name: "Bật loader" }), "enable button");
-    });
-
-    const SCRIPT_TAG_SRC = "https://api-sapo-reviews.f1genz.dev/storefront/f1genz-storefront.js";
-    const scriptTagApi = (initialInstalled) => {
-      let installed = initialInstalled;
-      return (pathname, method) => {
-        if (pathname !== "/api/admin/script-tag") return undefined;
-        if (method === "GET") return { status: 200, body: { data: { installed, src: `${SCRIPT_TAG_SRC}?storeDomain=${STORE}` } } };
-        installed = method !== "DELETE";
-        return { status: 200, body: { data: { installed, src: `${SCRIPT_TAG_SRC}?storeDomain=${STORE}` } } };
-      };
-    };
-
-    await scenario(
-      "G5",
-      "the dashboard enables the loader through the Script Tag endpoint and flips the badge to on",
-      { resolve: scriptTagApi(false) },
-      async ({ page, requests }) => {
-        await go(page, withStore("/"));
-        await expectText(page, "Loader CSS/JS tự động", "loader card on the first page");
-        await expectText(page, "Đang tắt", "off badge");
-        await page.getByRole("button", { name: "Bật loader" }).click();
-        assert(await waitUntil(() => requests.some((r) => r.pathname === "/api/admin/script-tag" && r.method === "POST")), "no enable request");
-        await expectText(page, "Đang bật", "on badge after enabling");
-        assert.equal(await page.getByRole("button", { name: "Bật loader" }).isDisabled(), true, "enable stayed clickable");
-      },
-    );
-
-    await scenario(
-      "G6",
-      "disabling the loader asks for confirmation, calls the endpoint and shows the loader off",
-      { resolve: scriptTagApi(true) },
-      async ({ page, requests }) => {
-        await go(page, withStore("/"));
-        await expectText(page, "Đang bật", "on badge");
-        await page.getByRole("button", { name: "Tắt loader" }).click();
-        await expectVisible(page.getByRole("button", { name: "Tắt" }), "confirm button");
-        assert.equal(requests.some((r) => r.method === "DELETE" && r.pathname === "/api/admin/script-tag"), false, "a delete ran before confirming");
-        await page.getByRole("button", { name: "Tắt", exact: true }).click();
-        assert(await waitUntil(() => requests.some((r) => r.method === "DELETE" && r.pathname === "/api/admin/script-tag")), "no disable request");
-        await expectText(page, "Đang tắt", "off badge after disabling");
-      },
-    );
 
     console.log("\n--- labels and click targets ---");
     await scenario("C1", "every link on the contact page is a click target of at least 24 px", async ({ page }) => {
@@ -1251,8 +1216,8 @@ async function main() {
       assert.deepEqual(small, [], `links under 24 px: ${JSON.stringify(small)}`);
     });
 
-    await scenario("T1", "operations, integrations and the technical guide use one Vietnamese name in the menu, breadcrumb and title", async ({ page }) => {
-      for (const [route, name] of [["/health", "Vận hành"], ["/integrations", "Tích hợp"], ["/dev", "Hướng dẫn kỹ thuật"]]) {
+    await scenario("T1", "operations and the technical guide use one Vietnamese name in the menu, breadcrumb and title", async ({ page }) => {
+      for (const [route, name] of [["/health", "Vận hành"], ["/dev", "Hướng dẫn kỹ thuật"]]) {
         await go(page, withStore(route));
         await expectVisible(page.getByRole("heading", { level: 4 }).first(), `${route} title`);
         const seen = await page.evaluate(() => ({
@@ -1264,6 +1229,16 @@ async function main() {
         assert.deepEqual([seen.menu, seen.crumb, seen.title], [name, name, name], `${route}: menu / breadcrumb / title`);
         assert.ok(!/Dev guide/.test(seen.body), `${route} still shows the English label "Dev guide"`);
       }
+      await go(page, withStore("/integrations"));
+      const integrations = await page.evaluate(() => ({
+        path: window.location.pathname,
+        menu: [...document.querySelectorAll(".ant-menu-item")].map((item) => (item.textContent || "").trim()),
+        heading: (document.querySelector("h4")?.textContent || "").trim(),
+      }));
+      assert.equal(integrations.path, "/", "/integrations no longer redirects to the overview");
+      assert.equal(integrations.menu.includes("Tích hợp"), false, "the hidden integrations entry is still in the menu");
+      assert.equal(integrations.heading, "Tổng quan", "the hidden route rendered its own page");
+
       await go(page, withStore("/guide"));
       await expectVisible(page.getByRole("heading", { level: 4 }).first(), "guide title");
       assert.ok(!/Dev guide/.test(await page.locator("body").innerText()), "the guide still shows the English label \"Dev guide\"");

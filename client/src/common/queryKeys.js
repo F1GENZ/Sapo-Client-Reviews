@@ -22,6 +22,5 @@ export const shopQueryKeys = {
   outboundEvents: (storeDomain) => scopedKey(storeDomain, "outbound", "events"),
   outboundDeliveries: (storeDomain, endpointId, page) =>
     scopedKey(storeDomain, "outbound", "deliveries", endpointId || "none", page || 0),
-  scriptTag: (storeDomain) => scopedKey(storeDomain, "script-tag", "status"),
   aiStatus: (storeDomain) => scopedKey(storeDomain, "ai", "status"),
 };

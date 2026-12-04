@@ -25,7 +25,6 @@ import {
   theme,
 } from "antd";
 import Link from "../../components/StoreLink";
-import ScriptTagCard from "../dev/ScriptTagCard";
 import {
   ArrowRightOutlined,
   BarChartOutlined,
@@ -523,8 +522,6 @@ const DashboardPage = () => {
           />
         ) : null}
 
-        <ScriptTagCard />
-
         {isLoading ? (
           <div style={{ textAlign: "center", padding: "88px 0" }}>
             <Spin size="large" />
@@ -544,7 +541,7 @@ const DashboardPage = () => {
                   <div>
                     <Text strong>Gắn widget vào theme</Text>
                     <div>
-                      <Text type="secondary">Loader tự gắn; khối đánh giá và badge dán tay theo hướng dẫn kỹ thuật.</Text>
+                      <Text type="secondary">Khối đánh giá và badge dán tay theo hướng dẫn kỹ thuật.</Text>
                     </div>
                     <Link to={buildRoute("/dev")}>Mở hướng dẫn kỹ thuật →</Link>
                   </div>

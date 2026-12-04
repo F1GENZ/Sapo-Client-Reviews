@@ -2,11 +2,10 @@ import Link from "../../components/StoreLink";
 import AdminLayout from "../../components/layout/AdminLayout";
 import { getStoreDomain } from "../../common/AuthStorage";
 import { toast } from "../../common/toast";
-import ScriptTagCard from "./ScriptTagCard";
-import { Alert, Breadcrumb, Button, Card, Collapse, Flex, Tag, Typography } from "antd";
-import { CopyOutlined, HomeOutlined } from "@ant-design/icons";
+import { Breadcrumb, Button, Card, Flex, Tag, Typography } from "antd";
+import { CheckCircleOutlined, CopyOutlined, HomeOutlined, InfoCircleOutlined } from "@ant-design/icons";
 
-const { Title, Text, Paragraph } = Typography;
+const { Title, Text } = Typography;
 
 const STORE_DOMAIN_PLACEHOLDER = "ten-cua-hang.mysapo.net";
 
@@ -74,31 +73,61 @@ const CodeBlock = ({ code }) => {
   );
 };
 
-const buildManualSteps = (snippets) => [
+const stepBadgeStyle = {
+  width: 26,
+  height: 26,
+  borderRadius: "50%",
+  background: "#1677ff",
+  color: "#fff",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flex: "0 0 auto",
+  fontSize: 13,
+  fontWeight: 600,
+};
+
+const StepCard = ({ index, title, chip, where, note, code }) => (
+  <Card
+    size="small"
+    data-step={index}
+    style={{ borderRadius: 12, marginBottom: 16 }}
+    styles={{ body: { padding: "16px 20px" } }}
+  >
+    <Flex align="center" gap={10} wrap="wrap" style={{ marginBottom: 8 }}>
+      <span style={stepBadgeStyle}>{index}</span>
+      <Text strong style={{ fontSize: 15 }}>{title}</Text>
+      <Tag color="blue" style={{ marginInlineEnd: 0 }}>{chip}</Tag>
+    </Flex>
+    <Text type="secondary">{where}</Text>
+    <CodeBlock code={code} />
+    <Flex align="flex-start" gap={6} style={{ marginTop: 12 }}>
+      <InfoCircleOutlined style={{ color: "#8c8c8c", marginTop: 3 }} />
+      <Text type="secondary" style={{ fontSize: 12.5 }}>{note}</Text>
+    </Flex>
+  </Card>
+);
+
+const checks = [
   {
-    key: "product-widget",
-    label: <Text strong>1. Khối đánh giá và hỏi đáp (trang sản phẩm)</Text>,
-    children: (
-      <>
-        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          Dán dưới mô tả hoặc tab đánh giá. Xếp dọc hay 2 tab do trang Cấu hình quyết định.
-        </Paragraph>
-        <CodeBlock code={snippets.productWidget} />
-      </>
-    ),
+    key: "pdp",
+    text: <>Mở một sản phẩm đã có đánh giá duyệt: khối đánh giá hiện đúng vị trí, form gửi đánh giá mở được.</>,
   },
   {
-    key: "product-card",
-    label: <Text strong>2. Badge số sao (thẻ sản phẩm)</Text>,
-    children: (
-      <>
-        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          Dán ngay sau khối giá trong product card. Chỉ dùng badge, không dán <Text code>f1genz-reviews</Text>. Theme đang có badge
-          <Text code>sapo-product-reviews-badge</Text> thì gỡ hoặc bọc trong <Text code>{`{% comment %}`}</Text> để không hiện hai badge.
-        </Paragraph>
-        <CodeBlock code={snippets.cardBadge} />
-      </>
-    ),
+    key: "list",
+    text: <>Trang danh sách và trang chủ: badge số sao hiện dưới tên sản phẩm, không có hai badge.</>,
+  },
+  {
+    key: "console",
+    text: <>Console không có lỗi <Text code>[f1genz-storefront]</Text>; <Text code>No API URL</Text> nghĩa là widget chưa tải được.</>,
+  },
+  {
+    key: "rich",
+    text: <>Rich Results Test thấy <Text code>Offers</Text> và <Text code>AggregateRating</Text> hợp lệ.</>,
+  },
+  {
+    key: "theme",
+    text: <>Đổi theme thì dán lại hai đoạn trên.</>,
   },
 ];
 
@@ -118,40 +147,64 @@ const DevGuidePage = () => {
         <Flex align="flex-start" justify="space-between" gap={16} wrap="wrap" style={{ marginBottom: 16 }}>
           <div style={{ minWidth: 0 }}>
             <Title level={4} style={{ margin: 0 }}>Hướng dẫn kỹ thuật</Title>
-            <Text type="secondary" style={{ fontSize: 13 }}>Cài widget vào theme tự động, hoặc dán tay.</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>
+              Dán hai khối vào theme: một cho trang sản phẩm, một cho thẻ sản phẩm. Mỗi khối dán một lần.
+            </Text>
           </div>
           <Link to="/guide">
             <Tag color="blue" style={{ padding: "4px 10px", margin: 0 }}>Hướng dẫn vận hành</Tag>
           </Link>
         </Flex>
 
-        <ScriptTagCard />
+        <StepCard
+          index={1}
+          title="Khối đánh giá và hỏi đáp"
+          chip="Trang sản phẩm"
+          where="Dán vào product.bwt, ngay dưới mô tả sản phẩm hoặc trong tab Đánh giá. Cột dọc hay 2 tab do trang Cấu hình quyết định."
+          note="Phần tử tự tải widget và JSON-LD của trang; không cần thêm đoạn script nào."
+          code={snippets.productWidget}
+        />
 
-        <Card size="small" style={{ borderRadius: 12, marginBottom: 16 }} styles={{ body: { padding: "12px 16px" } }}>
-          <Text strong>Dán tay </Text>
-          <Text type="secondary">hai chỗ còn lại: khối đánh giá trên trang sản phẩm và badge trên thẻ sản phẩm. Loader đã tự gắn ở trên nên không phải sửa layout. Mỗi chỗ chỉ dán một lần.</Text>
-          <Collapse ghost expandIconPosition="end" items={buildManualSteps(snippets)} style={{ marginTop: 8 }} />
-        </Card>
+        <StepCard
+          index={2}
+          title="Badge số sao"
+          chip="Thẻ sản phẩm"
+          where="Dán ngay sau khối giá trong product card của theme (product-item.bwt hoặc file thẻ sản phẩm tương ứng)."
+          note={
+            <>
+              Chỉ dùng badge, không dán thêm <Text code>f1genz-reviews</Text> vào thẻ. Theme còn badge{" "}
+              <Text code>sapo-product-reviews-badge</Text> thì gỡ hoặc bọc trong <Text code>{`{% comment %}`}</Text> để không hiện hai badge.
+            </>
+          }
+          code={snippets.cardBadge}
+        />
 
-        <Alert
-          type="info"
-          showIcon
-          message="Kiểm tra sau khi gắn"
-          description={
-            <Flex vertical gap={4}>
-              <Text type="secondary">Mở sản phẩm có đánh giá đã duyệt: khối đánh giá hiện, badge hiện ở trang danh sách.</Text>
-              <Text type="secondary">Console không có lỗi <Text code>[f1genz-storefront]</Text>; <Text code>No API URL</Text> nghĩa là loader chưa tải được.</Text>
-              <Text type="secondary">Rich Results Test thấy <Text code>Offers</Text> và <Text code>AggregateRating</Text> hợp lệ.</Text>
-              <Text type="secondary">Đổi theme thì dán lại hai đoạn trên; loader tự theo cửa hàng, không phải gắn lại.</Text>
+        <Card
+          size="small"
+          title={
+            <Flex align="center" gap={8}>
+              <CheckCircleOutlined style={{ color: "#52c41a" }} />
+              <Text strong>Kiểm tra sau khi gắn</Text>
             </Flex>
           }
-        />
+          style={{ borderRadius: 12 }}
+          styles={{ header: { minHeight: 46 }, body: { padding: "12px 20px 16px" } }}
+        >
+          <Flex vertical gap={10}>
+            {checks.map((item) => (
+              <Flex key={item.key} align="flex-start" gap={8}>
+                <CheckCircleOutlined style={{ color: "#52c41a", marginTop: 3 }} />
+                <Text type="secondary">{item.text}</Text>
+              </Flex>
+            ))}
+          </Flex>
+        </Card>
       </div>
 
       <style>
         {`
           .f1g-dev-page { max-width: 100%; min-width: 0; overflow-x: clip; }
-          .f1g-dev-page .ant-alert-description,
+          .f1g-dev-page .ant-card,
           .f1g-dev-page .ant-typography { overflow-wrap: anywhere; }
         `}
       </style>

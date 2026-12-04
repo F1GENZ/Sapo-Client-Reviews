@@ -315,18 +315,3 @@ export const exportOpsDiagnostics = async () => {
   const res = await httpClient.get("/api/admin/ops/diagnostics/export", { timeout: 60000 });
   return res.data?.data;
 };
-
-export const fetchScriptTag = async () => {
-  const res = await httpClient.get("/api/admin/script-tag", { skipRetry: true });
-  return res.data?.data;
-};
-
-export const enableScriptTag = async () => {
-  const res = await httpClient.post("/api/admin/script-tag", {}, { skipRetry: true });
-  return res.data?.data;
-};
-
-export const disableScriptTag = async () => {
-  const res = await httpClient.delete("/api/admin/script-tag", { skipRetry: true });
-  return res.data?.data;
-};

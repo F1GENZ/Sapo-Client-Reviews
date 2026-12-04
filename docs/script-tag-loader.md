@@ -2,7 +2,7 @@
 
 Ứng dụng không sửa file theme để gắn loader. Loader CSS/JS được đăng ký bằng Script Tag của Sapo, nên phủ toàn bộ trang (layout, trang chủ, trang sản phẩm, trang danh sách) mà không cần merchant dán gì vào layout.
 
-Code: `worker/src/core/script-tag/` (service + controller), client card `client/src/pages/dev/ScriptTagCard.jsx`, route `/api/admin/script-tag`.
+Code: `worker/src/core/script-tag/` (service + controller), route `/api/admin/script-tag`. Không có UI bật/tắt trong admin: loader gắn tự động khi cài ứng dụng, muốn tắt thì gọi `DELETE` (dùng khi hỗ trợ).
 
 ## Script Tag được tạo thế nào
 
@@ -36,8 +36,21 @@ Loader đã tự gắn; còn lại hai khối phải dán vào theme đúng mộ
 
 Cú pháp `.bwt` hai khối này đã chạy trên theme Sapo thật (`1033856` của `f1genz-seafoods.mysapo.net`): badge nằm ngay sau `.product-item-detail-price`, badge Sapo cũ không render, trang sản phẩm không có lỗi Liquid.
 
+## Đã đo trên shop thật (04/12/2026, `f1genz-seafoods.mysapo.net`)
+
+Worker `ac84984f-cd8b-4c0a-9f0b-51c22171df35` + Pages `11ef3dc5`; cấp quyền lại qua `/api/oauth/install/start` với scope mới `read_script_tags,write_script_tags`.
+
+- Script Tag được tạo ngay trong callback cài đặt: `id 257432`, `src …f1genz-storefront.js?storeDomain=f1genz-seafoods.mysapo.net`, `display_scope: all`. Sapo **giữ nguyên query string** (chỉ nối thêm `&store=<domain>` khi render).
+- Idempotent: cấp quyền lại lần hai không tạo tag mới — `/admin/script_tags.json` vẫn đúng 1 tag của app.
+- Sapo render Script Tag vào bộ nạp runtime (`var urls = [...]` trong HTML) trên cả trang chủ lẫn trang sản phẩm theme 1033856; đo trong tab thật: thẻ `…/f1genz-storefront.js?storeDomain=…&store=…` tải xong 330 ms và `window.__f1genzSapoReviewStorefrontRuntimeBooted === true`.
+- Route live: `/api/admin/script-tag` trả 401 khi chưa có session (đúng guard), `/api/admin/theme-install/*` trả 404 (đã gỡ), bundle loader đã deploy chứa `readScriptParam`.
+- Bật/tắt đã bấm thử trên shop thật trước khi gỡ card: `DELETE` xoá đúng tag của app (`/admin/script_tags.json` từ 3 xuống 2 tag), `POST` tạo lại tag mới (`id 257433`) giữ nguyên `?storeDomain=`, storefront render lại trong `urls=[...]`. Card đã gỡ khỏi admin (04/12/2026) vì loader vốn tự gắn khi cài; API giữ lại cho hỗ trợ.
+
 ## Chưa kiểm
 
-- Sapo có giữ nguyên query string trong `src` của Script Tag hay không. Nếu Sapo cắt `?storeDomain=`, widget vẫn chạy khi element mang `storeDomain` (chế độ dán tay) nhưng badge/popup trên trang không dán tay sẽ thiếu store domain — cần đo trên shop demo trước khi tuyên bố loader tự đủ.
-- Script Tag có nạp trên mọi theme và mọi loại trang của Sapo hay chỉ theme mặc định; và thời điểm nạp so với render `f1genz-*` (element tự upgrade nên thứ tự không chặn, nhưng chưa đo trên theme thật).
-- `SAPO_SCOPE` mới cần một lần deploy `--keep-vars` (G3) rồi cấp quyền lại trên shop để lấy token có `read_script_tags,write_script_tags`.
+- Script Tag có nạp trên **theme Sapo khác** (mới đo theme 1033856) và thứ tự nạp so với render `f1genz-*` trên theme lạ.
+- Theme demo từng còn khối `<script>` cũ trong `layouts/theme.bwt` tự nạp `f1genz-storefront.js` không tham số; đã gỡ ngày 04/12/2026 (layout 3061 → 2470 B, đo lại storefront: 1 CSS + 1 JS từ Script Tag, widget 1, badge 14, JSON-LD 1, 0 lỗi Liquid). Runtime vẫn chống boot lần hai bằng `window.__f1genzSapoReviewStorefrontRuntimeBooted` cho shop chưa gỡ tay.
+
+## Ngân sách gzip runtime (quyết định 04/12/2026)
+
+`storefront/snippets/f1genz-storefront.js` là 34 991 B gzip sau khi thêm curated slider, AI highlights và social-proof popup. Ngân sách cũ 30 KiB (30 720 B) bị vượt từ commit `9d4531d` (30 052 B), và chưa có blob nào cắt được 4.3 KiB khi repo chưa có bước minify. Owner chốt nâng ngân sách lên **36 KiB** ở cả hai nơi đo (`client/e2e/storefront-widget.cjs` và `client/scripts/check-performance-budget.js`) để giữ ~4% headroom; lần vượt kế tiếp phải tách popup/AI highlights thành file lazy thay vì nâng số.

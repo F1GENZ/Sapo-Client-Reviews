@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useState, Component, lazy, Suspense } from "react";
 import { reportClientError } from "./common/ErrorReporter";
+import { INTEGRATIONS_HIDDEN } from "./common/featureFlags";
 import {
   getActiveStoreDomain,
   getStoreDomain,
@@ -108,7 +109,7 @@ function App() {
           <Route path="/guide" element={<GuidePage />} />
           <Route path="/dev" element={<DevGuidePage />} />
           <Route path="/contact" element={<ContactPage />} />
-          <Route path="/integrations" element={<WebhooksPage />} />
+          {INTEGRATIONS_HIDDEN ? null : <Route path="/integrations" element={<WebhooksPage />} />}
           <Route path="/health" element={<OpsPage />} />
           <Route path="/ops" element={<OpsPage />} />
           <Route path="/install/login" element={<Login />} />

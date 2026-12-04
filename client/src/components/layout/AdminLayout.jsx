@@ -20,6 +20,7 @@ import {
 } from "@ant-design/icons";
 import { fetchAppSession } from "../../common/ApiService";
 import { getStoreDomain } from "../../common/AuthStorage";
+import { INTEGRATIONS_HIDDEN } from "../../common/featureFlags";
 import { APP_ANTD_THEME } from "../../common/antdTheme";
 import { BUILD_INFO } from "../../common/BuildInfo";
 import { shopQueryKeys } from "../../common/queryKeys";
@@ -45,7 +46,7 @@ const menuItems = [
   { key: "/contact", icon: <CustomerServiceOutlined />, label: "Liên hệ" },
   { key: "/dev", icon: <CodeOutlined />, label: "Hướng dẫn kỹ thuật" },
   { key: "/health", icon: <HeartOutlined />, label: "Vận hành" },
-];
+].filter((item) => !INTEGRATIONS_HIDDEN || item.key !== "/integrations");
 
 const AdminLayoutContent = ({ children }) => {
   const location = useLocation();

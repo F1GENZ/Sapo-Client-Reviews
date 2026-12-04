@@ -153,7 +153,7 @@ const GuidePage = () => (
               title: "Gắn code vào theme",
               description: (
                 <>
-                  Dán tay hai chỗ ở <Link to="/dev">Hướng dẫn kỹ thuật</Link>: khối đánh giá trên trang sản phẩm (kèm JSON-LD có <Text code>offers</Text> và <Text code>aggregateRating</Text>) và badge số sao trên thẻ sản phẩm. Loader CSS/JS đã tự gắn qua Script Tag; kiểm tra lại bằng Rich Results Test.
+                  Dán tay hai chỗ ở <Link to="/dev">Hướng dẫn kỹ thuật</Link>: khối đánh giá trên trang sản phẩm (kèm JSON-LD có <Text code>offers</Text> và <Text code>aggregateRating</Text>) và badge số sao trên thẻ sản phẩm. Kiểm tra lại bằng Rich Results Test.
                 </>
               ),
               icon: <CodeOutlined />,
