@@ -3392,6 +3392,8 @@
       formatSafeRichText,
       buildProductSchema,
       getPublicReviews,
+      loadMorePublicReviews,
+      getPublicReviewsMeta,
       getPublicQuestions,
       getWidgetConfig,
       defaultConfig: DEFAULT_CONFIG,
@@ -3439,7 +3441,7 @@
       }
       const resolved = resolveRuntimeApiUrl();
       if (resolved) return resolved;
-      return normalizeApiUrl(window.location.origin);
+      return '';
     };
     const popupStoreDomain = () => {
       const fromCfg = String((readRuntimeConfigObject() || {}).storeDomain || '').trim();

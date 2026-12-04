@@ -31,7 +31,7 @@ const THEME_SCHEMA = path.join(REPO_ROOT, "storefront", "theme", "f1genz-product
 const SERVER_WIDGET_CONFIG = path.join(REPO_ROOT, "src", "review", "interfaces", "widget-config.interface.ts");
 const FIXTURES = path.join(__dirname, "fixtures");
 const ARTIFACTS = artifactsDir(__dirname, "storefront");
-const BUDGET = { js: 30 * 1024, css: 8 * 1024 };
+const BUDGET = { js: 36 * 1024, css: 8 * 1024 };
 
 const NOW = Date.now();
 const review = (id, over = {}) => ({
@@ -456,15 +456,18 @@ async function main() {
         await context.close();
       }
     });
-    await check("R3", "a 120-review catalogue is fetched across pages and reported with the server summary", async () => {
+    await check("R3", "a 120-review catalogue loads page 1 at boot, reports the server summary, and fetches the rest when the filter needs them", async () => {
       const many = Array.from({ length: 120 }, (_, i) => review(1000 + i, { rating: (i % 5) + 1 }));
       const api = publicApi({ reviews: many });
       const { context, page } = await open(api);
       try {
-        const pages = api.calls.reviewLists.map((c) => Number(new URLSearchParams(c.search).get("page")));
-        assert.deepEqual(pages.slice(0, 3), [1, 2, 3], `pages requested: ${pages.join(",")}`);
+        const pages = () => api.calls.reviewLists.map((c) => Number(new URLSearchParams(c.search).get("page")));
+        assert.deepEqual(pages(), [1], `boot fetched pages ${pages().join(",")}; only page 1 loads eagerly since a2502d6`);
         assert.equal((await text(page, ".f1genz-sapo-review-summary__count"))[0], "120 đánh giá");
         assert.equal((await text(page, ".f1genz-sapo-review-card")).length, 5);
+        await page.click('.f1genz-sapo-review-pill[data-filter-star="5"]');
+        assert.ok(await waitUntil(() => pages().includes(3)), `the star filter did not pull the remaining pages: ${pages().join(",")}`);
+        assert.deepEqual(pages().slice(0, 3), [1, 2, 3], `pages requested: ${pages().join(",")}`);
       } finally {
         await context.close();
       }

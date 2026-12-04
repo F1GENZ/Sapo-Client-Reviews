@@ -78,6 +78,13 @@ interface RuntimeInternals {
     page: PageInfo,
   ) => ProductSchema | null;
   getPublicReviews: (api: string, store: string, productId: string) => Promise<PublicRow[]>;
+  loadMorePublicReviews: (
+    api: string,
+    store: string,
+    productId: string,
+    options?: { all?: boolean; targetCount?: number },
+  ) => Promise<PublicRow[]>;
+  getPublicReviewsMeta: (api: string, store: string, productId: string) => { hasMore: boolean; total: number | null };
   getPublicQuestions: (api: string, store: string, productId: string) => Promise<PublicRow[]>;
   getWidgetConfig: (api: string, store: string) => Promise<{ titleText?: string }>;
   prepareImageForUpload: (file: UploadFile) => Promise<UploadFile>;
@@ -360,7 +367,7 @@ test('product schema requires a product name and caps embedded reviews', () => {
   assert.equal(capped.aggregateRating.reviewCount, 80);
 });
 
-test('public review list follows the paged API until the reported total is reached', async () => {
+test('public review list loads one page eagerly, keeps the server total, and reaches it only when asked', async () => {
   const urls: string[] = [];
   const runtime = loadRuntime({
     fetchImpl: async (url: string) => {
@@ -370,12 +377,22 @@ test('public review list follows the paged API until the reported total is reach
     },
   });
 
-  const reviews = await runtime.getPublicReviews(API, STORE, '123');
-  assert.equal(reviews.length, 70);
-  assert.equal(new Set(reviews.map((review) => review.id)).size, 70);
-  assert.equal(urls.length, 2);
+  const first = await runtime.getPublicReviews(API, STORE, '123');
+  assert.equal(first.length, 50);
+  assert.equal(urls.length, 1);
   assert.ok(urls[0]?.startsWith(`${API}/api/public/reviews/123?page=1&limit=50`));
   assert.ok(urls[0]?.includes(`storeDomain=${encodeURIComponent(STORE)}`));
+  const firstMeta = runtime.getPublicReviewsMeta(API, STORE, '123');
+  assert.equal(firstMeta.hasMore, true);
+  assert.equal(firstMeta.total, 70);
+
+  const rest = await runtime.loadMorePublicReviews(API, STORE, '123');
+  assert.equal(rest.length, 70);
+  assert.equal(new Set(rest.map((review) => review.id)).size, 70);
+  assert.equal(urls.length, 2);
+  const lastMeta = runtime.getPublicReviewsMeta(API, STORE, '123');
+  assert.equal(lastMeta.hasMore, false);
+  assert.equal(lastMeta.total, 70);
 });
 
 test('public review list stops when a page adds nothing new and survives a later page failure', async () => {

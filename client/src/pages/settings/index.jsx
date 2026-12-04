@@ -2224,7 +2224,7 @@ const SettingsPage = () => {
                           autoComplete="new-password"
                         />
                         {rr.smtp?.has_password && !rrPassword && (
-                          <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 11 }}>Đã lưu — nhập để thay đổi.</Text>
+                          <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 12 }}>Đã lưu — nhập để thay đổi.</Text>
                         )}
                       </div>
                       <Row gutter={12}>
@@ -2251,7 +2251,7 @@ const SettingsPage = () => {
                           autoComplete="new-password"
                         />
                         {rr.has_api_key && !rrApiKey && (
-                          <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 11 }}>Đã lưu — nhập để thay đổi.</Text>
+                          <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 12 }}>Đã lưu — nhập để thay đổi.</Text>
                         )}
                       </div>
                       <Row gutter={12}>
@@ -2296,7 +2296,7 @@ const SettingsPage = () => {
                         </Tag>
                       ))}
                     </Flex>
-                    <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 11 }}>
+                    <Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 12 }}>
                       Biến khả dụng: {EMAIL_TEMPLATE_VARS.map((v) => v.token).join(" ")}
                     </Text>
                   </div>
