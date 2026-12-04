@@ -73,21 +73,35 @@ describe('review token signer', () => {
 });
 
 describe('social proof normalization', () => {
-  it('defaults to disabled and clamps every knob', () => {
+  it('defaults to disabled and falls back per field when a value is out of range', () => {
     expect(normalizeSocialProof(undefined)).toEqual(DEFAULT_SOCIAL_PROOF);
     expect(normalizeSocialProof({ enabled: true, position: 'top-left', interval_sec: 100, max_per_session: 0, min_rating: 'x' })).toEqual({
+      ...DEFAULT_SOCIAL_PROOF,
       enabled: true,
-      position: 'bottom-left',
-      interval_sec: 15,
-      max_per_session: 1,
-      min_rating: DEFAULT_SOCIAL_PROOF.min_rating,
+      position: 'top-left',
+      interval_sec: 100,
     });
     expect(normalizeSocialProof({ enabled: 'yes', position: 'bottom-right', interval_sec: 3 })).toEqual({
       ...DEFAULT_SOCIAL_PROOF,
-      enabled: false,
       position: 'bottom-right',
-      interval_sec: 8,
     });
+  });
+
+  it('keeps valid styling fields and drops invalid colours', () => {
+    const normalized = normalizeSocialProof({
+      image_source: 'review',
+      show_on_mobile: false,
+      radius: 24,
+      bg_color: '  #ABCDEF ',
+      text_color: 'red',
+      offset_y: 999,
+    });
+    expect(normalized.image_source).toBe('review');
+    expect(normalized.show_on_mobile).toBe(false);
+    expect(normalized.radius).toBe(24);
+    expect(normalized.bg_color).toBe('#abcdef');
+    expect(normalized.text_color).toBe(DEFAULT_SOCIAL_PROOF.text_color);
+    expect(normalized.offset_y).toBe(DEFAULT_SOCIAL_PROOF.offset_y);
   });
 });
 
@@ -143,6 +157,55 @@ describe('popup feed', () => {
     expect(feed.loose.items[1].excerpt).toBe('Ngon');
     expect(feed.loose.items[0].created_at).toBeGreaterThan(0);
     expect(feed.strict.items.map((item: { product_id: string }) => item.product_id)).toEqual(['11']);
+  });
+
+  it('hides contact-like names and exposes only https thumbnails plus the verified flag', async () => {
+    const feed = await withShop(async ({ shopId, prisma }) => {
+      const now = Date.now();
+      await prisma.catalogProduct.create({
+        data: { shopId, productId: '21', title: 'Áo thun', handle: 'ao-thun', image: '//cdn.example.com/p21.jpg', updatedAt: BigInt(now) },
+      });
+      await prisma.reviewProduct.create({
+        data: {
+          shopId,
+          productId: '21',
+          status: 'approved',
+          rating: 5,
+          verified: true,
+          author: 'khach@example.com',
+          content: 'Đẹp',
+          media: [
+            { type: 'image', url: 'http://insecure.example.com/r.jpg' },
+            { type: 'image', url: 'https://cdn.example.com/r21.jpg' },
+          ],
+          createdAt: BigInt(now),
+        },
+      });
+      await prisma.reviewProduct.create({
+        data: {
+          shopId,
+          productId: '22',
+          status: 'approved',
+          rating: 5,
+          author: '0901234567',
+          productImage: 'javascript:alert(1)',
+          content: 'Tốt',
+          createdAt: BigInt(now - 1000),
+        },
+      });
+      return buildPopupFeed(prisma as never, shopId, 4);
+    });
+    const [first, second] = feed.items;
+    expect(first.author).toBe('Khách');
+    expect(first.verified).toBe(true);
+    expect(first.product_title).toBe('Áo thun');
+    expect(first.product_handle).toBe('ao-thun');
+    expect(first.product_image).toBe('https://cdn.example.com/p21.jpg');
+    expect(first.review_image).toBe('https://cdn.example.com/r21.jpg');
+    expect(second.author).toBe('Khách');
+    expect(second.verified).toBe(false);
+    expect(second.product_image).toBeNull();
+    expect(second.review_image).toBeNull();
   });
 });
 

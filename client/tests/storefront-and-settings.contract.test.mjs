@@ -236,7 +236,9 @@ test('P2-2 & P2-3: storefront JS loads page 1 only on PDP init and shares CONFIG
   assert.doesNotMatch(srcJs, /function fetchAllPublicPages/, 'must not eagerly fetch all pages on PDP load');
   assert.match(srcJs, /config = await getWidgetConfig\(api, storeDomain\)/, 'bootPopup must reuse getWidgetConfig cache');
   assert.match(srcJs, /const resolved = resolveRuntimeApiUrl\(\)/, 'popupApiBase must fallback to resolveRuntimeApiUrl');
-  assert.match(srcJs, /window\.clearInterval\(intervalId\)/, 'popup interval must be cleared on dismiss/cap');
+  assert.match(srcJs, /window\.clearTimeout\(nextTimer\)/, 'popup scheduler must clear the next-show timer on dismiss/cap');
+  assert.match(srcJs, /window\.clearTimeout\(hideTimer\)/, 'popup scheduler must clear the hide timer');
+  assert.match(srcJs, /window\.clearTimeout\(removeTimer\)/, 'popup scheduler must clear the remove timer');
 });
 
 test('P2-4 & P2-5: Admin Dev snippet uses product.name and Settings clears smtp.gmail.com when switching to custom SMTP', () => {

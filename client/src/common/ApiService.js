@@ -296,6 +296,11 @@ export const suggestReviewReply = async (payload) => {
   return res.data?.data;
 };
 
+export const generateAiHighlights = async (payload) => {
+  const res = await httpClient.post("/api/admin/ai/highlights", payload, { timeout: 45000, skipRetry: true });
+  return res.data?.data;
+};
+
 export const syncOpsOrders = async (data = {}) => {
   const res = await httpClient.post("/api/admin/ops/orders/sync", data, { timeout: 120000, skipRetry: true });
   return res.data?.data;

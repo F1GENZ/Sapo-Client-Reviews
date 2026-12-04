@@ -507,6 +507,20 @@ export const MODEL_CONFIGS: Record<string, ModelConfig> = {
     createdAtType: 'date',
     updatedAtType: 'date',
   },
+  aiHighlight: {
+    table: 'ai_highlights',
+    dateFields: ['attemptedAt', 'generatedAt', 'createdAt', 'updatedAt'],
+    bigIntFields: [],
+    intFields: ['reviewCount'],
+    boolFields: [],
+    jsonFields: ['pros', 'cons'],
+    defaults: {
+      reviewCount: () => 0,
+    },
+    uniqueKeys: [['id'], ['shopId', 'productId']],
+    createdAtType: 'date',
+    updatedAtType: 'date',
+  },
 };
 
 const toDate = (val: unknown): Date | null => {
@@ -762,6 +776,7 @@ export class PrismaSqliteService {
   readonly outboundWebhookEndpoint: PrismaModelDelegate;
   readonly outboundWebhookDelivery: PrismaModelDelegate;
   readonly reviewRequestEmail: PrismaModelDelegate;
+  readonly aiHighlight: PrismaModelDelegate;
 
   constructor(
     private readonly sql: SqlStorageLike,
@@ -784,6 +799,7 @@ export class PrismaSqliteService {
     this.outboundWebhookEndpoint = this.createDelegate('outboundWebhookEndpoint');
     this.outboundWebhookDelivery = this.createDelegate('outboundWebhookDelivery');
     this.reviewRequestEmail = this.createDelegate('reviewRequestEmail');
+    this.aiHighlight = this.createDelegate('aiHighlight');
   }
 
   private initSchema(): void {

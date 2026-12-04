@@ -17,6 +17,14 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { ShopAuthGuard } from '../common/guards/shop-auth.guard';
+import {
+  SOCIAL_PROOF_BOOLEAN_KEYS,
+  SOCIAL_PROOF_COLOR_KEYS,
+  SOCIAL_PROOF_HEX_RE,
+  SOCIAL_PROOF_IMAGE_SOURCES,
+  SOCIAL_PROOF_INT_RANGES,
+  SOCIAL_PROOF_POSITIONS,
+} from './interfaces/widget-config.interface';
 import { ReviewService } from './review.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { UpdateReviewDto } from './dto/update-review.dto';
@@ -55,6 +63,32 @@ const VALID_REVIEW_STATUSES = ['approved', 'pending', 'hidden', 'spam'] as const
 const VALID_FORM_MODES = ['hidden', 'optional', 'required'] as const;
 const HTTP_URL_OR_EMPTY_RE = /^(https?:\/\/[^\s"'()<>\\]+)?$/;
 
+function validateSocialProofPatch(sp: unknown): void {
+  if (!sp || typeof sp !== 'object' || Array.isArray(sp)) throw new BadRequestException('social_proof must be an object');
+  const patch = sp as Record<string, unknown>;
+  for (const key of SOCIAL_PROOF_BOOLEAN_KEYS) {
+    if (patch[key] !== undefined && typeof patch[key] !== 'boolean') throw new BadRequestException(`social_proof.${key} must be a boolean`);
+  }
+  if (patch.position !== undefined && !(SOCIAL_PROOF_POSITIONS as readonly unknown[]).includes(patch.position)) {
+    throw new BadRequestException('social_proof.position must be bottom-left, bottom-right, top-left or top-right');
+  }
+  if (patch.image_source !== undefined && !(SOCIAL_PROOF_IMAGE_SOURCES as readonly unknown[]).includes(patch.image_source)) {
+    throw new BadRequestException('social_proof.image_source must be product or review');
+  }
+  for (const [key, [low, high]] of Object.entries(SOCIAL_PROOF_INT_RANGES)) {
+    const val = patch[key];
+    if (val !== undefined && (!Number.isInteger(val) || (val as number) < low || (val as number) > high)) {
+      throw new BadRequestException(`social_proof.${key} must be an integer ${low}..${high}`);
+    }
+  }
+  for (const key of SOCIAL_PROOF_COLOR_KEYS) {
+    const val = patch[key];
+    if (val !== undefined && (typeof val !== 'string' || !SOCIAL_PROOF_HEX_RE.test(val.trim()))) {
+      throw new BadRequestException(`social_proof.${key} must be a hex colour`);
+    }
+  }
+}
+
 function validateWidgetConfigDto(dto: UpdateWidgetConfigDto): void {
   if (!dto || typeof dto !== 'object' || Array.isArray(dto)) {
     throw new BadRequestException('Invalid widget config payload');
@@ -80,18 +114,7 @@ function validateWidgetConfigDto(dto: UpdateWidgetConfigDto): void {
   if (dto.reviewLayout !== undefined && !['list', 'grid', 'masonry'].includes(dto.reviewLayout)) {
     throw new BadRequestException('Invalid reviewLayout');
   }
-  if (dto.social_proof !== undefined) {
-    const sp = dto.social_proof;
-    if (!sp || typeof sp !== 'object' || Array.isArray(sp)) throw new BadRequestException('social_proof must be an object');
-    if (sp.enabled !== undefined && typeof sp.enabled !== 'boolean') throw new BadRequestException('social_proof.enabled must be a boolean');
-    if (sp.position !== undefined && !['bottom-left', 'bottom-right'].includes(sp.position)) {
-      throw new BadRequestException('social_proof.position must be bottom-left or bottom-right');
-    }
-    for (const field of ['interval_sec', 'max_per_session', 'min_rating'] as const) {
-      const val = sp[field];
-      if (val !== undefined && !Number.isInteger(val)) throw new BadRequestException(`social_proof.${field} must be an integer`);
-    }
-  }
+  if (dto.social_proof !== undefined) validateSocialProofPatch(dto.social_proof);
   if (dto.reviewQnaDisplayMode !== undefined && !['tabs', 'stacked'].includes(dto.reviewQnaDisplayMode)) {
     throw new BadRequestException('Invalid reviewQnaDisplayMode');
   }

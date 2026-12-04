@@ -8,6 +8,8 @@ export const AI_REPLY_RATE_MAX = 30;
 export const AI_TIMEOUT_MS = 15_000;
 export const AI_THEME_ANCHOR_RATE_WINDOW_SECONDS = 3600;
 export const AI_THEME_ANCHOR_RATE_MAX = 40;
+export const AI_HIGHLIGHTS_RATE_WINDOW_SECONDS = 3600;
+export const AI_HIGHLIGHTS_RATE_MAX = 30;
 export const WORKERS_AI_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
 export const WORKERS_AI_FALLBACK_MODEL = WORKERS_AI_MODEL;
 export const WORKERS_AI_BINDING = 'WORKERS_AI_BINDING';
@@ -171,6 +173,47 @@ export class AiService {
       if (error instanceof ServiceUnavailableException) throw error;
       this.logger.warn(
         `Workers AI reply suggestion failed for ${storeDomain}: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+      throw new ServiceUnavailableException({ code: 'ai_unavailable', message: 'Dịch vụ AI tạm thời không khả dụng' });
+    }
+  }
+
+  async completeText(
+    storeDomain: string,
+    input: { system: string; user: string; maxTokens: number; temperature: number; rateKey: string; rateWindowSeconds: number; rateMax: number },
+  ): Promise<{ text: string; model: string }> {
+    if (!this.workersAi) {
+      throw new ServiceUnavailableException({
+        code: 'ai_not_configured',
+        message: 'AI chưa được cấu hình cho ứng dụng này (thiếu Workers AI binding)',
+      });
+    }
+    await this.rateLimit.assertAllowed(input.rateKey, storeDomain, input.rateWindowSeconds, input.rateMax);
+    try {
+      const aiPromise = this.workersAi.run(this.model, {
+        messages: [
+          { role: 'system', content: input.system },
+          { role: 'user', content: input.user },
+        ],
+        max_tokens: input.maxTokens,
+        temperature: input.temperature,
+      });
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        aiPromise,
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('ai_timeout')), AI_TIMEOUT_MS);
+        }),
+      ]).finally(() => {
+        clearTimeout(timeoutId);
+      });
+      const text = this.extractWorkersAiText(result);
+      if (!text) throw new ServiceUnavailableException({ code: 'ai_empty', message: 'AI không trả về nội dung' });
+      return { text, model: this.model };
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
+      this.logger.warn(
+        `Workers AI completion ${input.rateKey} failed for ${storeDomain}: ${error instanceof Error ? error.message : 'unknown error'}`,
       );
       throw new ServiceUnavailableException({ code: 'ai_unavailable', message: 'Dịch vụ AI tạm thời không khả dụng' });
     }

@@ -417,3 +417,24 @@ model ReviewRequestEmail {
   @@index([storeDomain, createdAt])
   @@map("review_request_emails")
 }
+
+model AiHighlight {
+  id          String   @id @default(cuid())
+  shopId      String   @map("shop_id")
+  storeDomain String   @map("store_domain")
+  productId   String   @map("product_id")
+  inputHash   String   @map("input_hash")
+  summary     String
+  pros        Json
+  cons        Json
+  reviewCount Int      @default(0) @map("review_count")
+  model       String
+  attemptedAt DateTime @map("attempted_at")
+  generatedAt DateTime @map("generated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([shopId, productId])
+  @@index([shopId, generatedAt])
+  @@map("ai_highlights")
+}

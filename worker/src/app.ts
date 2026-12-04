@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import { BadRequestException, HttpException, NotFoundException, PayloadTooLargeException, Reflector, UnauthorizedException } from '@nestjs/common';
 import { AiController } from './core/ai/ai.controller';
 import { AiService } from './core/ai/ai.service';
+import { HighlightsService } from './core/ai/highlights.service';
 import { CatalogProductStoreService } from './core/catalog/catalog-product-store.service';
 import { CatalogSyncService } from './core/catalog/catalog-sync.service';
 import { ProductsController } from './core/catalog/products.controller';
@@ -458,6 +459,7 @@ export const createApp = (
     reviewRequestService,
   );
   const aiService = new AiService(env, rateLimit, workerEnv.AI ?? null);
+  const highlightsService = new HighlightsService(prismaAsService, aiService, redisAsService, reviewService, options.waitUntil);
   const themeInstallService = new ThemeInstallService(env, sapoService, sapoApiService, aiService, redisAsService);
 
   const reflector = new Reflector();
@@ -466,7 +468,7 @@ export const createApp = (
 
   const healthController = new HealthController(env, prismaAsService, redisAsService);
   const sapoController = new SapoController(env, sapoService, hmacVerifier, sessionService, webhookService, rateLimit);
-  const publicReviewController = new PublicReviewController(reviewService, sapoService, env, rateLimit);
+  const publicReviewController = new PublicReviewController(reviewService, sapoService, env, rateLimit, highlightsService);
   const publicQnaController = new PublicQnaController(qnaService, reviewService, env, rateLimit);
   const publicMediaController = new PublicMediaController(mediaService, reviewService);
   const reviewController = new ReviewController(reviewService, reviewDataTools);
@@ -476,7 +478,7 @@ export const createApp = (
   const opsController = new OpsController(opsService);
   const mediaController = new MediaController(mediaService);
   const outboundWebhookController = new OutboundWebhookController(outboundWebhookService);
-  const aiController = new AiController(aiService);
+  const aiController = new AiController(aiService, highlightsService);
   const themeInstallController = new ThemeInstallController(themeInstallService);
 
   const requireShopAuth = async (req: ExpressReqLike, res: ExpressResLike): Promise<void> => {
@@ -778,6 +780,17 @@ export const createApp = (
       req.headers['x-store-domain'],
       req.query.storeDomain,
       req.query.limit,
+    );
+    return finalizeResponse(res, out);
+  });
+
+  app.get('/api/public/reviews/:productId/highlights', async (c) => {
+    const { req, res } = await buildExpressAdapters(c);
+    const productId = numericIdPipe.transform(c.req.param('productId'));
+    const out = await publicReviewController.getHighlights(
+      productId,
+      req.headers['x-store-domain'],
+      req.query.storeDomain,
     );
     return finalizeResponse(res, out);
   });
@@ -1479,6 +1492,18 @@ export const createApp = (
     const { req, res } = await buildExpressAdapters(c, { parseBody: true });
     await requireShopAuth(req, res);
     const out = await aiController.replySuggestion(req.body as never, req as never);
+    return finalizeResponse(res, out);
+  });
+  app.post('/api/admin/ai/highlights', async (c) => {
+    const { req, res } = await buildExpressAdapters(c, { parseBody: true });
+    await requireShopAuth(req, res);
+    const out = await aiController.generateHighlights(req.body as never, req as never);
+    return finalizeResponse(res, out);
+  });
+  app.get('/api/admin/ai/highlights', async (c) => {
+    const { req, res } = await buildExpressAdapters(c);
+    await requireShopAuth(req, res);
+    const out = await aiController.getHighlights(req.query.productId as never, req as never);
     return finalizeResponse(res, out);
   });
 

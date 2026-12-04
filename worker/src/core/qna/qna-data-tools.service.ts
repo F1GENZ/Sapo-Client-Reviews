@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { parseCsvRecords, toCsv } from '../common/csv';
+import { parseCsvRecords, recordsToCsv } from '../common/csv';
 import { STRICT_EMAIL_RE, isValidPhone } from '../common/security/public-limits';
 import { CatalogProductStoreService } from '../catalog/catalog-product-store.service';
 import { PrismaService } from '../database/prisma.service';
@@ -138,11 +138,14 @@ export class QnaDataToolsService {
       'product_id', 'question_id', 'question', 'author', 'email', 'phone',
       'answer', 'answered_by', 'status', 'created_at', 'answered_at',
     ];
-    const csvRows = [header, ...records.map((record) => header.map((key) => record[key as keyof typeof record]))];
+    const csvBody = recordsToCsv(header, records, {
+      textColumns: ['product_id', 'question_id', 'phone'],
+      timestampColumns: ['created_at', 'answered_at'],
+    });
     return {
       filename: `f1genz-qna-${storeDomain}.csv`,
       contentType: 'text/csv; charset=utf-8',
-      body: toCsv(csvRows),
+      body: csvBody,
     };
   }
 

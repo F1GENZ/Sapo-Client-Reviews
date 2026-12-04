@@ -22,7 +22,7 @@ export type RedisServiceContract = Pick<
   | 'ping'
 >;
 
-const VOLATILE_KEY_PREFIXES = ['lock:', 'rate:', 'popup-feed:'] as const;
+const VOLATILE_KEY_PREFIXES = ['lock:', 'rate:', 'popup-feed:', 'hl-probe:'] as const;
 const MAX_VOLATILE_ENTRIES = 2_000;
 const SQLITE_PURGE_INTERVAL_MS = 5 * 60_000;
 

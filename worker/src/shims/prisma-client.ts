@@ -278,6 +278,23 @@ export interface ReviewRequestEmail {
   updatedAt: Date;
 }
 
+export interface AiHighlight {
+  id: string;
+  shopId: string;
+  storeDomain: string;
+  productId: string;
+  inputHash: string;
+  summary: string;
+  pros: unknown;
+  cons: unknown;
+  reviewCount: number;
+  model: string;
+  attemptedAt: Date;
+  generatedAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface ModelDelegate<T = any> {
   findUnique(args?: unknown): Promise<T | null>;
@@ -334,6 +351,7 @@ export class PrismaClient {
   readonly outboundWebhookEndpoint!: ModelDelegate<OutboundWebhookEndpoint>;
   readonly outboundWebhookDelivery!: ModelDelegate<OutboundWebhookDelivery>;
   readonly reviewRequestEmail!: ModelDelegate<ReviewRequestEmail>;
+  readonly aiHighlight!: ModelDelegate<AiHighlight>;
 
   async $connect(): Promise<void> {}
   async $disconnect(): Promise<void> {}

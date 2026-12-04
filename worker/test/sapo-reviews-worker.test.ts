@@ -1634,7 +1634,18 @@ describe('f1genz-sapo-reviews-api Cloudflare Worker (StoreDO SQLite + Edge Cache
     const feed = await readData<{ v: number; items: Array<Record<string, unknown>> }>(feedRes);
     expect(feed.v).toBe(1);
     expect(Array.isArray(feed.items)).toBe(true);
-    const allowedKeys: Record<string, true> = { product_id: true, product_title: true, product_handle: true, rating: true, author: true, excerpt: true, created_at: true };
+    const allowedKeys: Record<string, true> = {
+      product_id: true,
+      product_title: true,
+      product_handle: true,
+      product_image: true,
+      review_image: true,
+      rating: true,
+      verified: true,
+      author: true,
+      excerpt: true,
+      created_at: true,
+    };
     for (const item of feed.items) {
       expect(Object.keys(item).every((key) => allowedKeys[key] === true)).toBe(true);
       expect(Number(item.rating)).toBeGreaterThanOrEqual(4);

@@ -28,6 +28,7 @@ import { normalizeStoreDomainCandidate } from '../common/security/public-rate-li
 import { sanitizePublicMedia, type PublicIdentity } from './public-review-input';
 import { normalizePhone } from '../purchase/purchase-store.service';
 import { buildSliderPayload, resolveSliderSettings } from './slider-payload';
+import { HighlightsService } from '../ai/highlights.service';
 
 const IDENTITY_RATE_WINDOW_SECONDS = 3600;
 const IDENTITY_RATE_MAX = 30;
@@ -71,6 +72,7 @@ export class PublicReviewController {
     private readonly sapoService: SapoService,
     @Inject(APP_ENV) private readonly env: AppEnv,
     private readonly rateLimit: IngressRateLimitService,
+    private readonly highlights: HighlightsService,
   ) {}
 
   private async assertPublicRate(
@@ -133,6 +135,16 @@ export class PublicReviewController {
   ) {
     const storeDomain = this.extractStoreDomain(storeDomainHeader, storeDomainQuery);
     return { data: await this.reviewService.getPopupFeed(storeDomain) };
+  }
+
+  @Get(':productId/highlights')
+  async getHighlights(
+    @Param('productId', NumericIdPipe) productId: string,
+    @Headers('x-store-domain') storeDomainHeader?: string,
+    @Query('storeDomain') storeDomainQuery?: string,
+  ) {
+    const storeDomain = this.extractStoreDomain(storeDomainHeader, storeDomainQuery);
+    return { data: await this.highlights.getPublic(storeDomain, productId) };
   }
 
   @Get('summaries')

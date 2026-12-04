@@ -12,6 +12,7 @@ import {
   saveWidgetConfig,
   fetchReviewRequestSettings,
   saveReviewRequestSettings,
+  generateAiHighlights,
 } from "../../common/ApiService";
 import { getStoreDomain } from "../../common/AuthStorage";
 import { getErrorMessage } from "../../common/getErrorMessage";
@@ -43,10 +44,54 @@ const SwitchRow = ({ label, checked, onChange, hint }) => (
 const DEFAULT_SOCIAL_PROOF = {
   enabled: false,
   position: "bottom-left",
+  initial_delay_sec: 2,
+  display_duration_sec: 6,
   interval_sec: 10,
+  animation_ms: 300,
   max_per_session: 3,
   min_rating: 4,
+  show_image: true,
+  image_source: "product",
+  link_to_product: true,
+  show_verified: true,
+  show_excerpt: true,
+  show_time: true,
+  offset_y: 16,
+  bg_color: "#ffffff",
+  text_color: "#1a1a1a",
+  muted_color: "#6b7280",
+  star_color: "#f59e0b",
+  border_color: "#e5e7eb",
+  radius: 12,
+  show_on_mobile: true,
 };
+
+const SOCIAL_PROOF_NUMBER_FIELDS = [
+  { key: "initial_delay_sec", label: "Chờ trước popup đầu tiên (giây)", min: 0, max: 60 },
+  { key: "display_duration_sec", label: "Thời gian hiển thị mỗi popup (giây)", min: 3, max: 30 },
+  { key: "interval_sec", label: "Khoảng cách giữa 2 lần hiện (giây)", min: 5, max: 120 },
+  { key: "animation_ms", label: "Tốc độ hiệu ứng (ms)", min: 150, max: 1000 },
+  { key: "max_per_session", label: "Số popup tối đa mỗi phiên", min: 1, max: 20 },
+  { key: "offset_y", label: "Khoảng cách tới mép màn hình (px)", min: 0, max: 160 },
+  { key: "radius", label: "Bo góc (px)", min: 0, max: 24 },
+];
+
+const SOCIAL_PROOF_SWITCH_FIELDS = [
+  { key: "show_image", label: "Hiện ảnh thu nhỏ" },
+  { key: "link_to_product", label: "Bấm vào popup để mở sản phẩm" },
+  { key: "show_verified", label: "Hiện nhãn đã mua hàng" },
+  { key: "show_excerpt", label: "Hiện trích đoạn nội dung" },
+  { key: "show_time", label: "Hiện thời gian đánh giá" },
+  { key: "show_on_mobile", label: "Hiện trên điện thoại" },
+];
+
+const SOCIAL_PROOF_COLOR_FIELDS = [
+  { key: "bg_color", label: "Màu nền popup" },
+  { key: "text_color", label: "Màu chữ" },
+  { key: "muted_color", label: "Màu chữ phụ" },
+  { key: "star_color", label: "Màu sao" },
+  { key: "border_color", label: "Màu viền" },
+];
 
 const defaultConfig = {
   titleText: "Đánh giá sản phẩm",
@@ -88,11 +133,12 @@ const defaultConfig = {
   requirePurchaseToReview: false,
   curatedSliderEnabled: true,
   curatedSliderCount: 15,
+  aiHighlightsEnabled: false,
   social_proof: { ...DEFAULT_SOCIAL_PROOF },
 };
 
 const WIDGET_TAB_FIELDS = {
-  display: ["titleText", "showTitle", "showDate", "showFilter", "showSort", "reviewQnaDisplayMode", "reviewLayout", "reviewItemsPerPage", "allowReply", "replyBadgeText", "curatedSliderEnabled", "curatedSliderCount", "social_proof"],
+  display: ["titleText", "showTitle", "showDate", "showFilter", "showSort", "reviewQnaDisplayMode", "reviewLayout", "reviewItemsPerPage", "allowReply", "replyBadgeText", "curatedSliderEnabled", "curatedSliderCount", "aiHighlightsEnabled", "social_proof"],
   form: ["formContentMode", "formTitleMode", "formEmailMode", "formPhoneMode", "allowImage", "allowVideo", "requireLogin", "requirePurchaseToReview"],
   trust: ["showVerified", "showVerifiedAll", "verifiedColor"],
   qna: ["allowQnA", "qnaDisplayMode", "qnaItemsPerPage"],
@@ -1354,6 +1400,30 @@ const SettingsPage = () => {
     enabled: !!storeDomain,
   });
   const [spamDraft, setSpamDraft] = useState(null);
+  const [hlProductId, setHlProductId] = useState("");
+  const [hlBusy, setHlBusy] = useState(false);
+  const runHighlights = async () => {
+    setHlBusy(true);
+    try {
+      const out = await generateAiHighlights({ productId: hlProductId, force: true });
+      const messages = {
+        generated: "Đã tạo tóm tắt",
+        fresh: "Tóm tắt đã mới nhất",
+        insufficient: "Cần ít nhất 5 đánh giá đã duyệt",
+        cooldown: "Vừa tạo gần đây, thử lại sau",
+        daily_cap: "Đã đạt giới hạn tạo tóm tắt trong 24 giờ",
+        not_configured: "AI chưa được cấu hình",
+        unavailable: "Dịch vụ AI tạm thời không khả dụng",
+      };
+      const text = messages[out?.status] ?? "Không tạo được tóm tắt";
+      if (out?.status === "generated" || out?.status === "fresh") toast.success(text);
+      else toast.error(text);
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Tạo tóm tắt thất bại"));
+    } finally {
+      setHlBusy(false);
+    }
+  };
   const [resetOpen, setResetOpen] = useState(false);
   const spam = spamDraft ?? spamConfig ?? {};
   const us = (key, value) => setSpamDraft((prev) => ({ ...(prev ?? spamConfig ?? {}), [key]: value }));
@@ -1658,31 +1728,25 @@ const SettingsPage = () => {
                       options={[
                         { label: "Góc trái dưới", value: "bottom-left" },
                         { label: "Góc phải dưới", value: "bottom-right" },
+                        { label: "Góc trái trên", value: "top-left" },
+                        { label: "Góc phải trên", value: "top-right" },
                       ]}
                     />
                   </div>
-                  <div>
-                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Khoảng cách giữa 2 lần hiện (giây)</Text>
-                    <InputNumber
-                      min={8}
-                      max={15}
-                      size="small"
-                      style={{ width: "100%" }}
-                      value={formConfig.social_proof?.interval_sec ?? 10}
-                      onChange={(v) => usp("interval_sec", v ?? 10)}
-                    />
-                  </div>
-                  <div>
-                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Số popup tối đa mỗi phiên</Text>
-                    <InputNumber
-                      min={1}
-                      max={5}
-                      size="small"
-                      style={{ width: "100%" }}
-                      value={formConfig.social_proof?.max_per_session ?? 3}
-                      onChange={(v) => usp("max_per_session", v ?? 3)}
-                    />
-                  </div>
+                  {SOCIAL_PROOF_NUMBER_FIELDS.map(({ key, label, min, max }) => (
+                    <div key={key}>
+                      <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>{label}</Text>
+                      <InputNumber
+                        min={min}
+                        max={max}
+                        precision={0}
+                        size="small"
+                        style={{ width: "100%" }}
+                        value={formConfig.social_proof?.[key] ?? DEFAULT_SOCIAL_PROOF[key]}
+                        onChange={(v) => usp(key, v ?? DEFAULT_SOCIAL_PROOF[key])}
+                      />
+                    </div>
+                  ))}
                   <div>
                     <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Chỉ hiện review từ số sao</Text>
                     <Select
@@ -1699,8 +1763,62 @@ const SettingsPage = () => {
                       ]}
                     />
                   </div>
+                  <div>
+                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Nguồn ảnh thu nhỏ</Text>
+                    <Select
+                      value={formConfig.social_proof?.image_source ?? "product"}
+                      onChange={(v) => usp("image_source", v)}
+                      size="small"
+                      style={{ width: "100%" }}
+                      options={[
+                        { label: "Ảnh sản phẩm", value: "product" },
+                        { label: "Ảnh khách gửi kèm review", value: "review" },
+                      ]}
+                    />
+                  </div>
+                  {SOCIAL_PROOF_SWITCH_FIELDS.map(({ key, label }) => (
+                    <Flex key={key} align="center" gap={10}>
+                      <SettingsSwitch label={label} checked={formConfig.social_proof?.[key] ?? DEFAULT_SOCIAL_PROOF[key]} onChange={(v) => usp(key, v)} />
+                      <Text style={{ fontSize: 13 }}>{label}</Text>
+                    </Flex>
+                  ))}
+                  {SOCIAL_PROOF_COLOR_FIELDS.map(({ key, label }) => (
+                    <ColorField
+                      key={key}
+                      label={label}
+                      value={formConfig.social_proof?.[key] ?? DEFAULT_SOCIAL_PROOF[key]}
+                      onChange={(v) => usp(key, v)}
+                    />
+                  ))}
                 </>
               )}
+            </Flex>
+            <Divider style={{ margin: "2px 0" }} />
+            <Flex vertical gap={10}>
+              <Flex vertical gap={2}>
+                <Text strong style={{ fontSize: 13 }}>Tóm tắt đánh giá bằng AI</Text>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  Hiện một đoạn tóm tắt và các điểm khen/lưu ý ngay trên khối đánh giá khi sản phẩm có từ 5 đánh giá đã duyệt. Tóm tắt tự cập nhật tối đa mỗi 24 giờ khi khách xem sản phẩm.
+                </Text>
+              </Flex>
+              <SwitchRow
+                label="Bật tóm tắt đánh giá bằng AI"
+                checked={formConfig.aiHighlightsEnabled === true}
+                onChange={(v) => u("aiHighlightsEnabled", v)}
+              />
+              <Flex gap={8} align="flex-end" wrap>
+                <div style={{ flex: "1 1 180px" }}>
+                  <label htmlFor="f1g-hl-product-id" className="f1g-field-label">Tạo ngay cho sản phẩm (ID)</label>
+                  <Input
+                    id="f1g-hl-product-id"
+                    size="small"
+                    value={hlProductId}
+                    onChange={(e) => setHlProductId(e.target.value.replace(/\D/g, "").slice(0, 20))}
+                    placeholder="VD: 12345678"
+                  />
+                </div>
+                <Button size="small" loading={hlBusy} disabled={!hlProductId} onClick={runHighlights}>Tạo tóm tắt</Button>
+              </Flex>
             </Flex>
           </Flex>
         </>

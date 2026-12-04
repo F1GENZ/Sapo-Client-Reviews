@@ -263,6 +263,20 @@
     return `${base}${separator}storeDomain=${encodeURIComponent(normalizedStoreDomain)}${hash}`;
   }
 
+  function normalizeHighlights(payload) {
+    if (!payload || typeof payload !== 'object' || typeof payload.summary !== 'string' || !payload.summary.trim()) return null;
+    const list = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === 'string' && item.trim()) : []);
+    return { summary: payload.summary.trim(), pros: list(payload.pros), cons: list(payload.cons) };
+  }
+
+  function renderHighlights(highlights) {
+    if (!highlights) return '';
+    const items = (list) => list.map((item) => `<li>${escapeHTML(item)}</li>`).join('');
+    const pros = highlights.pros.length ? `<div class="f1genz-sapo-review-highlights__col f1genz-sapo-review-highlights__col--pros"><strong>Điểm được khen</strong><ul>${items(highlights.pros)}</ul></div>` : '';
+    const cons = highlights.cons.length ? `<div class="f1genz-sapo-review-highlights__col f1genz-sapo-review-highlights__col--cons"><strong>Điểm cần lưu ý</strong><ul>${items(highlights.cons)}</ul></div>` : '';
+    return `<div class="f1genz-sapo-review-highlights"><div class="f1genz-sapo-review-highlights__head"><strong>Tổng quan từ khách hàng</strong><span class="f1genz-sapo-review-highlights__tag">Tóm tắt bằng AI</span></div><p class="f1genz-sapo-review-highlights__summary">${escapeHTML(highlights.summary)}</p>${pros || cons ? `<div class="f1genz-sapo-review-highlights__cols">${pros}${cons}</div>` : ''}</div>`;
+  }
+
   function fetchJSON(url, storeDomain, options = {}) {
     const method = String(options.method || 'GET').toUpperCase();
     const headers = { ...(options.headers || {}) };
@@ -1174,6 +1188,7 @@
         reviews: [],
         reviewsVersion: 0,
         summary: { avg: 0, count: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } },
+        highlights: null,
         page: 1,
         filterStar: 0,
         filterHasMedia: false,
@@ -1253,10 +1268,13 @@
         this.render();
       }
       try {
-        const [reviews, remoteSummary] = await Promise.all([
+        const [reviews, remoteSummary, remoteHighlights] = await Promise.all([
           getPublicReviews(this.apiUrl, this.storeDomain, this.productId),
           this.productId
             ? fetchJSON(`${this.apiUrl}/api/public/reviews/${encodeURIComponent(this.productId)}/summary`, this.storeDomain).catch(() => null)
+            : null,
+          this.productId
+            ? fetchJSON(`${this.apiUrl}/api/public/reviews/${encodeURIComponent(this.productId)}/highlights`, this.storeDomain).catch(() => null)
             : null,
         ]);
         const calculatedSummary = calculateReviewSummaryFromReviews(reviews);
@@ -1271,6 +1289,7 @@
         this.invalidateFilteredReviewsCache();
         this._lastMasonryColumns = getMasonryColumnCount(window.innerWidth || 1280);
         this.state.summary = summary || this.state.summary;
+        this.state.highlights = normalizeHighlights(remoteHighlights);
         this.renderReviewRegions();
       } catch {
         this.state.loading = false;
@@ -1960,6 +1979,7 @@
       return `<div class="f1genz-sapo-review-section">
         ${this.config.showTitle ? `<h2 class="f1genz-sapo-review-title">${escapeHTML(this.config.titleText)} (${Number(summary.count || 0)})</h2>` : ''}
         <div class="f1genz-sapo-review-summary"><div class="f1genz-sapo-review-summary__score"><span class="f1genz-sapo-review-summary__avg">${Number(summary.avg || 0).toFixed(1)}</span><div class="f1genz-sapo-review-summary__stars">${renderStars(this.config, summary.avg || 0, 16)}</div><span class="f1genz-sapo-review-summary__count">${Number(summary.count || 0)} đánh giá</span></div><div class="f1genz-sapo-review-summary__bars">${bars}</div></div>
+        ${renderHighlights(this.state.highlights)}
       </div><div class="f1genz-sapo-review-controls">
         ${filters}
         <div class="f1genz-sapo-review-controls__actions">
@@ -3424,6 +3444,46 @@
       }, 500);
     }
 
+    const SP_HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+    const SP_POSITIONS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
+    const spInt = (value, min, max, fallback) => {
+      const num = Number(value);
+      return Number.isInteger(num) && num >= min && num <= max ? num : fallback;
+    };
+    const spHex = (value, fallback) => (typeof value === 'string' && SP_HEX_RE.test(value.trim()) ? value.trim() : fallback);
+    const spBool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
+    const readPopupSettings = (sp) => ({
+      position: SP_POSITIONS.includes(sp.position) ? sp.position : 'bottom-left',
+      initialDelayMs: spInt(sp.initial_delay_sec, 0, 60, 2) * 1000,
+      displayMs: spInt(sp.display_duration_sec, 3, 30, 6) * 1000,
+      intervalMs: spInt(sp.interval_sec, 5, 120, 10) * 1000,
+      animationMs: spInt(sp.animation_ms, 150, 1000, 300),
+      maxPerSession: spInt(sp.max_per_session, 1, 20, 3),
+      minRating: spInt(sp.min_rating, 1, 5, 4),
+      showImage: spBool(sp.show_image, true),
+      imageSource: sp.image_source === 'review' ? 'review' : 'product',
+      linkToProduct: spBool(sp.link_to_product, true),
+      showVerified: spBool(sp.show_verified, true),
+      showExcerpt: spBool(sp.show_excerpt, true),
+      showTime: spBool(sp.show_time, true),
+      offsetY: spInt(sp.offset_y, 0, 160, 16),
+      bg: spHex(sp.bg_color, '#ffffff'),
+      text: spHex(sp.text_color, '#1a1a1a'),
+      muted: spHex(sp.muted_color, '#6b7280'),
+      star: spHex(sp.star_color, '#f59e0b'),
+      border: spHex(sp.border_color, '#e5e7eb'),
+      radius: spInt(sp.radius, 0, 24, 12),
+      showOnMobile: spBool(sp.show_on_mobile, true),
+    });
+    const popupImageUrl = (item, settings) => {
+      if (!settings.showImage) return '';
+      const first = settings.imageSource === 'review' ? item.review_image : item.product_image;
+      const second = settings.imageSource === 'review' ? item.product_image : item.review_image;
+      const url = String(first || second || '');
+      return /^https:\/\//i.test(url) ? url : '';
+    };
+    const popupProductHref = (item) => (item.product_handle ? `/${encodeURIComponent(String(item.product_handle))}` : '');
+
     const bootPopup = async () => {
       if (isCheckoutLike()) return;
       const api = popupApiBase();
@@ -3437,6 +3497,7 @@
       }
       const sp = (config && config.social_proof) || null;
       if (!sp || sp.enabled !== true) return;
+      const settings = readPopupSettings(sp);
       let items;
       try {
         const res = await fetch(`${api}/api/public/reviews/popup-feed?storeDomain=${encodeURIComponent(storeDomain)}`);
@@ -3446,8 +3507,7 @@
       } catch {
         return;
       }
-      const minRating = Math.max(1, Math.min(5, Math.floor(Number(sp.min_rating) || 4)));
-      items = items.filter((item) => Number(item.rating) >= minRating);
+      items = items.filter((item) => Number(item.rating) >= settings.minRating);
       if (!items.length) return;
 
       const KEY = 'f1genz_sapo_social_proof';
@@ -3459,62 +3519,113 @@
       }
       state = typeof state === 'object' && state ? state : {};
       if (state.dismissed) return;
-      const maxPerSession = Math.max(1, Math.min(5, Math.floor(Number(sp.max_per_session) || 3)));
-      state.shown = Math.min(maxPerSession, Math.floor(Number(state.shown) || 0));
-      if (state.shown >= maxPerSession) return;
+      state.shown = Math.min(settings.maxPerSession, Math.floor(Number(state.shown) || 0));
+      if (state.shown >= settings.maxPerSession) return;
 
-      const position = sp.position === 'bottom-right' ? 'bottom-right' : 'bottom-left';
-      const intervalMs = Math.max(8000, Math.min(15000, Math.floor(Number(sp.interval_sec) || 10) * 1000));
       const root = document.createElement('div');
-      root.className = `f1genz-sp-root f1genz-sp-root--${position}`;
+      root.className = `f1genz-sp-root f1genz-sp-root--${settings.position}${settings.showOnMobile ? '' : ' f1genz-sp-root--hide-mobile'}`;
+      root.style.setProperty('--f1sp-offset-y', `${settings.offsetY}px`);
+      root.style.setProperty('--f1sp-bg', settings.bg);
+      root.style.setProperty('--f1sp-text', settings.text);
+      root.style.setProperty('--f1sp-muted', settings.muted);
+      root.style.setProperty('--f1sp-star', settings.star);
+      root.style.setProperty('--f1sp-border', settings.border);
+      root.style.setProperty('--f1sp-radius', `${settings.radius}px`);
+      root.style.setProperty('--f1sp-anim', `${settings.animationMs}ms`);
+      root.style.setProperty('--f1sp-dur', `${settings.displayMs}ms`);
       document.body.appendChild(root);
 
-      let intervalId = null;
-      const stopInterval = () => {
-        if (intervalId !== null) {
-          window.clearInterval(intervalId);
-          intervalId = null;
-        }
+      let nextTimer = 0;
+      const persist = () => {
+        try {
+          sessionStorage.setItem(KEY, JSON.stringify(state));
+        } catch {}
+      };
+      const scheduleNext = (delay) => {
+        window.clearTimeout(nextTimer);
+        if (state.dismissed || state.shown >= settings.maxPerSession) return;
+        nextTimer = window.setTimeout(show, delay);
       };
 
-      const show = () => {
-        if (state.dismissed || state.shown >= maxPerSession) {
-          stopInterval();
-          return;
-        }
+      function show() {
+        if (state.dismissed || state.shown >= settings.maxPerSession) return;
         const item = items[state.shown % items.length];
+        const imageUrl = popupImageUrl(item, settings);
+        const href = settings.linkToProduct ? popupProductHref(item) : '';
+        const thumb = imageUrl ? `<img class="f1genz-sp-thumb" src="${esc(imageUrl)}" alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
+        const thumbBlock = thumb && href ? `<a class="f1genz-sp-link" href="${esc(href)}" tabindex="-1" aria-hidden="true">${thumb}</a>` : thumb;
+        const productName = `<strong>${esc(item.product_title)}</strong>`;
+        const productBlock = href ? `<a class="f1genz-sp-link" href="${esc(href)}">${productName}</a>` : productName;
+        const verified = settings.showVerified && item.verified ? '<span class="f1genz-sp-verified">✓ Đã mua hàng</span>' : '';
         const card = document.createElement('div');
         card.className = 'f1genz-sp-popup';
         card.setAttribute('role', 'status');
         card.innerHTML = `
           <button type="button" class="f1genz-sp-close" aria-label="Đóng thông báo">×</button>
-          <div class="f1genz-sp-stars">${esc(stars(item.rating))}</div>
-          <div class="f1genz-sp-body"><strong>${esc(item.author)}</strong> đánh giá <strong>${esc(item.product_title)}</strong></div>
-          ${item.excerpt ? `<div class="f1genz-sp-excerpt">“${esc(item.excerpt)}”</div>` : ''}
-          <div class="f1genz-sp-time">${esc(timeAgo(item.created_at))}</div>`;
+          <div class="f1genz-sp-inner">
+            ${thumbBlock}
+            <div class="f1genz-sp-content">
+              <div class="f1genz-sp-head">
+                <div class="f1genz-sp-stars">${esc(stars(item.rating))}</div>
+                ${verified}
+              </div>
+              <div class="f1genz-sp-body"><strong>${esc(item.author)}</strong> đánh giá ${productBlock}</div>
+              ${settings.showExcerpt && item.excerpt ? `<div class="f1genz-sp-excerpt">“${esc(item.excerpt)}”</div>` : ''}
+              ${settings.showTime && item.created_at ? `<div class="f1genz-sp-time">${esc(timeAgo(item.created_at))}</div>` : ''}
+            </div>
+          </div>
+          <div class="f1genz-sp-progress" aria-hidden="true"></div>`;
+        const thumbEl = card.querySelector('.f1genz-sp-thumb');
+        if (thumbEl) {
+          thumbEl.addEventListener('error', () => {
+            const parent = thumbEl.parentElement;
+            if (parent && parent.classList.contains('f1genz-sp-link')) parent.remove();
+            else thumbEl.remove();
+          });
+        }
+
+        let hideTimer = 0;
+        let removeTimer = 0;
+        let startedAt = Date.now();
+        let remaining = settings.displayMs;
+        const hide = () => {
+          card.classList.remove('f1genz-sp-popup--visible');
+          removeTimer = window.setTimeout(() => {
+            card.remove();
+            scheduleNext(settings.intervalMs);
+          }, settings.animationMs + 50);
+        };
+        const armHide = (ms) => {
+          window.clearTimeout(hideTimer);
+          startedAt = Date.now();
+          hideTimer = window.setTimeout(hide, ms);
+        };
+        card.addEventListener('mouseenter', () => {
+          if (!hideTimer) return;
+          window.clearTimeout(hideTimer);
+          hideTimer = 0;
+          remaining = Math.max(1200, remaining - (Date.now() - startedAt));
+        });
+        card.addEventListener('mouseleave', () => {
+          if (state.dismissed || hideTimer || removeTimer) return;
+          armHide(remaining);
+        });
         card.querySelector('.f1genz-sp-close').addEventListener('click', () => {
           state.dismissed = true;
-          stopInterval();
-          try {
-            sessionStorage.setItem(KEY, JSON.stringify(state));
-          } catch {}
+          window.clearTimeout(hideTimer);
+          window.clearTimeout(removeTimer);
+          window.clearTimeout(nextTimer);
+          persist();
           card.remove();
         });
         root.appendChild(card);
         requestAnimationFrame(() => card.classList.add('f1genz-sp-popup--visible'));
         state.shown += 1;
-        if (state.shown >= maxPerSession) stopInterval();
-        try {
-          sessionStorage.setItem(KEY, JSON.stringify(state));
-        } catch {}
-        window.setTimeout(() => {
-          card.classList.remove('f1genz-sp-popup--visible');
-          window.setTimeout(() => card.remove(), 400);
-        }, Math.min(intervalMs, 10000));
-      };
+        persist();
+        armHide(settings.displayMs);
+      }
 
-      window.setTimeout(show, 2000);
-      intervalId = window.setInterval(show, intervalMs);
+      scheduleNext(settings.initialDelayMs);
     };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootPopup, { once: true });

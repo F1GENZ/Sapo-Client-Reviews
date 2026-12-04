@@ -25,13 +25,13 @@ export type SliderPayload = { v: 1; updated_at: number; items: SliderItem[] };
 
 const MAX_PAYLOAD_BYTES = 8000;
 
-const firstImageUrl = (media: unknown): string | undefined => {
+export const firstImageUrl = (media: unknown, accepts: (url: string) => boolean = (url) => /^https?:\/\//.test(url)): string | undefined => {
   if (!Array.isArray(media)) return undefined;
   for (const entry of media) {
     if (!entry || typeof entry !== 'object') continue;
     const item = entry as Record<string, unknown>;
     if (item.type !== 'image') continue;
-    if (typeof item.url !== 'string' || !/^https?:\/\//.test(item.url)) continue;
+    if (typeof item.url !== 'string' || !accepts(item.url)) continue;
     return item.url;
   }
   return undefined;

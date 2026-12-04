@@ -1278,7 +1278,7 @@ export class ReviewService {
     if (patch.social_proof !== undefined) {
       // Sub-field merge: a PUT of {social_proof:{enabled:true}} keeps the other popup settings.
       const current = this.readWidgetConfig(install.metadata);
-      patch.social_proof = { ...current.social_proof, ...normalizeSocialProof(patch.social_proof) };
+      patch.social_proof = normalizeSocialProof({ ...current.social_proof, ...(patch.social_proof as Record<string, unknown>) });
     }
     const saved = await mergeInstallMetadataKey(this.prisma, storeDomain, WIDGET_CONFIG_METADATA_KEY, patch);
     if (!saved) throw new ConflictException('App not installed for this store');
