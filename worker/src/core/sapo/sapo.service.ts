@@ -13,6 +13,7 @@ import { TokenEncryptionService } from './token-encryption.service';
 import { StorefrontService } from '../storefront/storefront.service';
 import { WebhookRegistrationService } from './webhook-registration.service';
 import { CatalogSyncService } from '../catalog/catalog-sync.service';
+import { ScriptTagService } from '../script-tag/script-tag.service';
 
 const BLOCKED_STATUSES = new Set(['canceled', 'expired', 'needs_reinstall', 'declined', 'uninstalled']);
 
@@ -45,6 +46,7 @@ export class SapoService {
     private readonly webhookRegistration: WebhookRegistrationService,
     private readonly storefrontService: StorefrontService,
     private readonly catalogSync: CatalogSyncService,
+    private readonly scriptTags: ScriptTagService,
     private readonly scheduleBackground?: (promise: Promise<unknown>) => void,
   ) {}
 
@@ -210,6 +212,10 @@ export class SapoService {
         this.catalogSync.backfillStore(storeDomain, accessToken)
           .catch((err: unknown) => {
             this.logger.error(`[install] catalog backfill failed for ${storeDomain}: ${errorMessage(err)}`);
+          }),
+        this.scriptTags.ensure(storeDomain, accessToken)
+          .catch((err: unknown) => {
+            this.logger.warn(`[install] script tag registration failed for ${storeDomain}: ${errorMessage(err)}`);
           }),
       ]);
       if (this.scheduleBackground) {

@@ -44,12 +44,12 @@
     return '';
   }
 
-  function readRuntimeConfigFromScript() {
+  function storefrontScriptTags() {
     const currentScript =
       document.currentScript instanceof HTMLScriptElement
         ? document.currentScript
         : null;
-    const candidates = [
+    return [
       currentScript,
       ...Array.from(document.querySelectorAll('script[src]')).filter((script) =>
         /\/storefront\/f1genz-storefront\.js(?:[?#].*)?$/i.test(
@@ -57,8 +57,31 @@
         ),
       ),
     ].filter(Boolean);
+  }
 
-    for (const script of candidates) {
+  function readScriptParam(name) {
+    const pattern = new RegExp(`[?&]${name}=([^&#]*)`);
+    for (const script of storefrontScriptTags()) {
+      if (!(script instanceof HTMLScriptElement)) continue;
+      let src = '';
+      try {
+        src = script.src || script.getAttribute('src') || '';
+      } catch {
+        src = '';
+      }
+      const match = pattern.exec(src);
+      if (!match) continue;
+      try {
+        return decodeURIComponent(match[1]);
+      } catch {
+        return match[1];
+      }
+    }
+    return '';
+  }
+
+  function readRuntimeConfigFromScript() {
+    for (const script of storefrontScriptTags()) {
       if (!(script instanceof HTMLScriptElement)) continue;
       const explicit = normalizeApiUrl(script.dataset.apiUrl || script.getAttribute('data-api-url'));
       if (explicit) return explicit;
@@ -2991,7 +3014,10 @@
     if (configured) return configured;
 
     const existing = document.querySelector(`${F1GENZ_ELEMENT_SELECTOR}[storeDomain]`);
-    return existing ? String(existing.getAttribute('storeDomain') || '').trim() : '';
+    const fromElement = existing ? String(existing.getAttribute('storeDomain') || '').trim() : '';
+    if (fromElement) return fromElement;
+
+    return String(readScriptParam('storeDomain') || '').trim();
   }
 
   function findPageProductId() {
@@ -3423,6 +3449,8 @@
         const attr = String(el.getAttribute('storeDomain') || '').trim();
         if (attr) return attr;
       }
+      const fromScript = String(readScriptParam('storeDomain') || '').trim();
+      if (fromScript) return fromScript;
       return window.location.hostname;
     };
 

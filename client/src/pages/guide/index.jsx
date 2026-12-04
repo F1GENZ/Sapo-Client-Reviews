@@ -41,7 +41,7 @@ const faqItems = [
     children: (
       <Paragraph type="secondary" style={{ margin: 0, lineHeight: 1.7 }}>
         Mở Rich Results Test với địa chỉ trang sản phẩm: phải thấy cả <Text code>Offers</Text> và <Text code>AggregateRating</Text>.
-        Thiếu <Text code>Offers</Text> nghĩa là theme còn bản cũ của snippet <Text code>f1genz-product-schema</Text>, hãy chạy lại Cài tự động ở <Link to="/dev">Hướng dẫn kỹ thuật</Link>.
+        Thiếu <Text code>Offers</Text> nghĩa là theme còn bản cũ của snippet <Text code>f1genz-product-schema</Text>, hãy dán lại snippet ở <Link to="/dev">Hướng dẫn kỹ thuật</Link>.
         Sản phẩm chưa có đánh giá đã duyệt thì không có khối rating.
       </Paragraph>
     ),
@@ -153,7 +153,7 @@ const GuidePage = () => (
               title: "Gắn code vào theme",
               description: (
                 <>
-                  Bấm Cài tự động ở <Link to="/dev">Hướng dẫn kỹ thuật</Link> để gắn loader, khối đánh giá, badge, JSON-LD có <Text code>offers</Text> và <Text code>aggregateRating</Text> và dải đánh giá nổi bật, rồi kiểm tra bằng Rich Results Test.
+                  Dán tay hai chỗ ở <Link to="/dev">Hướng dẫn kỹ thuật</Link>: khối đánh giá trên trang sản phẩm (kèm JSON-LD có <Text code>offers</Text> và <Text code>aggregateRating</Text>) và badge số sao trên thẻ sản phẩm. Loader CSS/JS đã tự gắn qua Script Tag; kiểm tra lại bằng Rich Results Test.
                 </>
               ),
               icon: <CodeOutlined />,

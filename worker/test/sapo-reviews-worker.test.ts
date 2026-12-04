@@ -1680,6 +1680,7 @@ describe('Sapo install callback catalog backfill', () => {
       { registerForInstall: async () => ({ status: 'registered' }) } as never,
       { writeStorefrontConfig: async () => undefined } as never,
       catalogSync as never,
+      { ensure: async () => ({ installed: true, src: 'loader.js' }) } as never,
     );
     return { service, catalogSync };
   };

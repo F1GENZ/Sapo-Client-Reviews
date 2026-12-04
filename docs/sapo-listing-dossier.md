@@ -12,7 +12,7 @@ Hồ sơ này gom các mục cần nộp khi bấm "Yêu cầu xác nhận" trê
 | Callback URL (install) | `https://api-sapo-reviews.f1genz.dev/api/oauth/install/callback` |
 | Login callback | `https://api-sapo-reviews.f1genz.dev/api/oauth/install/login/callback` |
 | Webhook URL | `https://api-sapo-reviews.f1genz.dev/api/oauth/install/webhooks` |
-| Scopes | `read_products,write_products,read_orders,write_content,read_themes,write_themes` (`worker/wrangler.jsonc`, bản production; giải trình từng scope ở mục 2) |
+| Scopes | `read_products,write_products,read_orders,write_content,read_script_tags,write_script_tags` (`worker/wrangler.jsonc`, bản production; giải trình từng scope ở mục 2) |
 | Mô hình bán | 119.000đ/tháng đặt ở form đăng listing; app không có code kiểm tra trả phí (xem mục 7) |
 
 ## 2. Giải trình scope
@@ -23,14 +23,14 @@ Hồ sơ này gom các mục cần nộp khi bấm "Yêu cầu xác nhận" trê
 | `write_products` | Ghi metafield điểm đánh giá (`f1genz_reviews.rating_avg`, `rating_count`, `public_summary`) và `f1genz.config` | `createProductMetafield/updateProductMetafield`, `createMetafield/updateMetafield` |
 | `read_orders` | Nhận webhook `orders/*` và đối chiếu người mua đã mua sản phẩm (cổng "đã mua hàng") | `src/sapo/webhook.service.ts`, `src/purchase/*`. App không gọi API đọc đơn hàng nào: đơn chỉ được ghi từ webhook nhận được sau khi cài |
 | `write_content` | Ghi metafield **cấp cửa hàng** (`owner_resource = shop`): `f1genz.config`, `f1genz.api_url`, `f1genz.store_domain` | `createMetafield/updateMetafield` → `POST/PUT /metafields.json` trong `worker/src/core/sapo/sapo-api.service.ts`; dữ liệu shop-level thật đã kiểm trên shop demo (`metafields.json?namespace=f1genz`) |
-| `read_themes,write_themes` | Cài một lần vào theme (`plan`/`apply`/`uninstall`), đọc asset `.bwt` | `worker/src/core/theme-install/theme-install.service.ts` → `GET/PUT/DELETE /admin/themes/{id}/assets*` |
+| `read_script_tags,write_script_tags` | Đăng ký loader CSS/JS cho toàn bộ trang của cửa hàng ngay sau khi cài, và cho merchant bật/tắt trong admin | `worker/src/core/script-tag/script-tag.service.ts` → `GET/POST/PUT/DELETE /admin/script_tags*` (`worker/src/core/sapo/sapo-api.service.ts`) |
 
 Hai điều chỉnh so với bản trước của mục này, đo ngày 2026-11-26:
 
-- **`write_content` không có bảng ghép scope↔Metafield trong tài liệu Sapo.** `support.sapo.vn/oauth` định nghĩa `write_content` = "Article, Blog, Comment, Page, and Redirect"; `read_products/write_products` = "Product, product variant, Product Image, Collect, Custom Collection, Smart Collection"; `read_themes/write_themes` = "Asset and Theme". Trang `support.sapo.vn/metafield` xác nhận metafield gắn được vào Blogs, Custom Collections, Customers, Orders, Pages, Products, Product Variants và có `owner_resource = shop`, nhưng **không nêu scope nào chi phối metafield**. Code không gọi Article/Blog/Comment/Page/Redirect ở bất kỳ đâu.
+- **`write_content` không có bảng ghép scope↔Metafield trong tài liệu Sapo.** `support.sapo.vn/oauth` định nghĩa `write_content` = "Article, Blog, Comment, Page, and Redirect"; `read_products/write_products` = "Product, product variant, Product Image, Collect, Custom Collection, Smart Collection"; `read_themes/write_themes` = "Asset and Theme", `read_script_tags/write_script_tags` = "ScriptTag". Trang `support.sapo.vn/metafield` xác nhận metafield gắn được vào Blogs, Custom Collections, Customers, Orders, Pages, Products, Product Variants và có `owner_resource = shop`, nhưng **không nêu scope nào chi phối metafield**. Code không gọi Article/Blog/Comment/Page/Redirect ở bất kỳ đâu.
 - Vì vậy `write_content` được giữ để ghi metafield cấp cửa hàng, không phải để dùng các tài nguyên content. Bỏ nó là một thí nghiệm phải deploy lại Worker rồi cài lại trên shop (cài cũ giữ token cũ), nên chưa chạy; kế hoạch ở `docs/sapo-publish-playbook.md` mục 5.
 
-Không xin scope customer, script tag. Việc Sapo yêu cầu `read_orders` cho đăng ký webhook đơn hàng vẫn chưa đo trực tiếp: app chỉ đọc đơn từ webhook, không gọi `GET /orders.json`, nên scope này mang tính đăng ký topic.
+Không xin scope customer. Trước đây xin `read_script_tags,write_script_tags` để tự gắn loader; luồng ghi theme (`read_themes,write_themes`) đã bỏ cùng chức năng cài tự động. Việc Sapo yêu cầu `read_orders` cho đăng ký webhook đơn hàng vẫn chưa đo trực tiếp: app chỉ đọc đơn từ webhook, không gọi `GET /orders.json`, nên scope này mang tính đăng ký topic.
 
 ## 3. Dữ liệu app lưu
 
@@ -65,11 +65,11 @@ Sau khi gỡ app: webhook `app/uninstalled` vô hiệu token, tombstone domain, 
 
 ## 5. Hướng dẫn cài cho merchant
 
-Đường chính (đã verify trên theme thật 2026-11-26): mở mục **Hướng dẫn kỹ thuật** trong admin → thẻ *Cài tự động vào theme* → chọn theme (mặc định là bản chưa xuất bản) → xem kế hoạch từng dòng thay đổi → Cài → *Xem trước* bằng `?previewThemeId=<id>`; nút *Gỡ* trả theme về như trước. Code: `worker/src/core/theme-install/`, UI `client/src/pages/dev/ThemeInstallCard.jsx`.
+Đường chính: loader CSS/JS tự gắn bằng Script Tag ngay khi cài (hoặc khi merchant bấm *Cấp quyền lại*), thẻ *Loader CSS/JS tự động* ở trang Tổng quan và mục **Hướng dẫn kỹ thuật** cho bật/tắt. Hai khối còn lại dán tay một lần: `<f1genz-reviews …>` + `{% include 'f1genz-product-schema' %}` trong trang sản phẩm, `<f1genz-rating-badge …>` sau khối giá trong thẻ sản phẩm. Code: `worker/src/core/script-tag/`, UI `client/src/pages/dev/ScriptTagCard.jsx`, hướng dẫn `docs/script-tag-loader.md`.
 
-Đường dự phòng khi theme tuỳ biến nhiều: dán tay theo code app đưa ra (loader trong layout, `{% include 'f1genz-reviews-widget' %}` trong trang sản phẩm, `f1genz-rating-badge-card` sau khối giá, `f1genz-product-schema` để xuất JSON-LD). Nguồn: `storefront/snippets/theme/README.md` và trang `/dev` (`client/src/pages/dev/index.jsx`).
+Đường dự phòng khi cửa hàng chưa cấp quyền Script Tag: dán loader vào layout (mã ở `docs/script-tag-loader.md` hoặc mục *Dán tay* trang `/dev` bản cũ), rồi dán hai khối như trên.
 
-Cú pháp `.bwt` của các snippet đã chạy trên theme Sapo thật (theme `1033856` của `f1genz-seafoods.mysapo.net`): badge hiện sau khối giá, badge Sapo cũ không còn render, trang sản phẩm không có lỗi Liquid — bảng đo ở `docs/theme-install.md` mục *Storefront render*.
+Cú pháp `.bwt` của các snippet đã chạy trên theme Sapo thật (theme `1033856` của `f1genz-seafoods.mysapo.net`): badge hiện sau khối giá, badge Sapo cũ không còn render, trang sản phẩm không có lỗi Liquid — ghi ở `docs/script-tag-loader.md` mục *Hai chỗ dán tay*.
 
 ## 6. Kiểm thử
 
@@ -96,3 +96,24 @@ Giá niêm yết 119.000đ/tháng được đặt ở form "Đăng ứng dụng"
 4. Xác nhận chính sách lưu trữ dữ liệu khách: code hiện xoá `customer_purchases` và nhật ký webhook 90 ngày sau khi gỡ app, nhật ký đã xử lý sau 30 ngày; đánh giá và hỏi đáp được giữ.
 5. Callback URL và Application URL của app 3833 đã là domain production (đọc từ portal ngày 2026-11-10); không còn tunnel `trycloudflare`.
 6. Kết quả lần cài thật: scope đủ (metafield, webhook trả 2xx), `.bwt` render, giới hạn kích thước giá trị metafield `public_summary` (chưa đo), và việc Sapo có giữ metafield của app sau khi gỡ hay không (chưa đo). Header chữ ký webhook và secret đã đo trên một delivery `products/create` thật; các topic khác chưa đo.
+
+## 9. Tính năng mới đợt 11/2026 (cập nhật nội dung listing)
+
+Bốn tính năng mới, **mặc định tắt** với mọi cửa hàng; merchant bật trong admin SPA (`https://reviews-sapo.f1genz.dev`):
+
+| Tính năng | Merchant thấy | Bật ở | Code |
+|---|---|---|---|
+| Email xin đánh giá sau giao hàng | Tab "Email xin đánh giá": SMTP của chính merchant (chỉ lưu trên máy chủ, không hiện lại), mẫu email kèm mã giảm giá, gửi theo đơn `orders/fulfilled`, chống gửi trùng, link thẳng tới trang đánh giá | Tab "Email xin đánh giá" | `worker/src/core/email/` (review-request.service.ts, templates.ts, review-token.ts), `webhook.service.ts` topic `orders/fulfilled` |
+| Popup bằng chứng xã hội | Góc trái dưới trang sản phẩm: "Tên viết tắt vừa đánh giá <Sản phẩm> ★5" xen kẽ, tên đã mask, tần suất + max/lượt cấu hình được | Tab "Tinh chỉnh giao diện" → "Bật popup bằng chứng xã hội" | popup module trong `public/storefront/f1genz-storefront.js`, route `GET /api/public/reviews/popup-feed?storeDomain=` |
+| Bố cục Grid cho danh sách đánh giá | Chọn List/Grid trong cấu hình widget; grid = thẻ 2 cột responsive | Cùng tab, mục bố cục | `reviewLayout` trong widget-config, class `.f1genzapp-review-grid` |
+| JSON-LD đầy đủ | `Product` + `AggregateRating` (ratingValue/reviewCount/bestRating/worstRating) + mảng `review` trên trang sản phẩm, phục vụ sao Google | Tự động, không cần bật | snippet `f1genz-product-schema` (storefront theme install) + widget JS |
+
+Bằng chứng production (28/11/2026, shop demo `f1genz-seafoods.mysapo.net`, theme 1033856):
+
+- `GET /api/public/reviews/popup-feed?storeDomain=f1genz-seafoods.mysapo.net` trả item đã mask ("Tran T.") sau khi duyệt đánh giá test, rỗng sau khi dọn.
+- PDP render native cả ba: `.f1genzapp-review-grid` có, popup root `.f1genz-sp-root` có, JSON-LD `Product+aggregateRating` có (screenshot `docs/listing-assets/screenshot-5-popup-social-proof-1024x768.jpeg`, artifact `artifact-a1ed53e8`).
+- PUT widget-config round-trip bật/tắt đều 200; hai demo shop đã khôi phục `social_proof.enabled=false`, `reviewLayout=list`.
+
+Chưa verify E2E email (cần SMTP Gmail test do chủ cung cấp); pipeline đã có unit test trong `worker` (`npm --prefix worker test`).
+
+Scope không đổi so với mục 2: email chỉ dùng SMTP ngoài, không thêm scope; `read_orders` (webhook `orders/fulfilled`) đã có.

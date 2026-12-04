@@ -61,7 +61,7 @@
       </tr>
       <tr>
         <td style="width: 56px; vertical-align: top; padding: 10px 0;"><span style="display: inline-block; width: 36px; height: 36px; line-height: 36px; border-radius: 50%; background-color: #f5b301; color: #0f1b3d; text-align: center; font-weight: bold;">2</span></td>
-        <td style="vertical-align: top; padding: 10px 0; border-bottom: 1px solid #e6eaf2;"><strong>Cài vào giao diện:</strong> mở mục Hướng dẫn kỹ thuật, bấm <em>Cài tự động vào theme</em> và xác nhận bản xem trước — khối đánh giá, huy hiệu số sao và mã JSON-LD được chèn đúng chỗ chỉ trong một bước, hoàn nguyên được khi gỡ. Theme tuỳ biến nhiều thì dán tay theo đoạn code ứng dụng đưa ra. Cần hỗ trợ, đội ngũ F1GENZ sẽ hướng dẫn.</td>
+        <td style="vertical-align: top; padding: 10px 0; border-bottom: 1px solid #e6eaf2;"><strong>Dán vào giao diện:</strong> loader CSS/JS ứng dụng tự gắn bằng Script Tag sau khi cài, không phải sửa layout. Còn hai chỗ cần dán tay một lần theo đoạn code ở mục Hướng dẫn kỹ thuật: khối đánh giá (kèm mã JSON-LD) trên trang sản phẩm, và huy hiệu số sao trên thẻ sản phẩm. Cần hỗ trợ, đội ngũ F1GENZ sẽ hướng dẫn.</td>
       </tr>
       <tr>
         <td style="width: 56px; vertical-align: top; padding: 10px 0;"><span style="display: inline-block; width: 36px; height: 36px; line-height: 36px; border-radius: 50%; background-color: #f5b301; color: #0f1b3d; text-align: center; font-weight: bold;">3</span></td>
@@ -81,7 +81,7 @@
     <li style="margin-bottom: 8px;"><strong>Ghi sản phẩm:</strong> lưu điểm trung bình, số lượt đánh giá và phân bố số sao vào metafield của sản phẩm.</li>
     <li style="margin-bottom: 8px;"><strong>Đọc đơn hàng:</strong> xác định người đã mua. Email và số điện thoại trong đơn hàng chỉ được lưu dưới dạng mã băm. Email, số điện thoại khách tự nhập khi gửi đánh giá được lưu cùng đánh giá để chủ shop xem trong trang quản trị.</li>
     <li style="margin-bottom: 8px;"><strong>Ghi nội dung:</strong> lưu địa chỉ API và tên miền cửa hàng dưới dạng metafield cấp cửa hàng để widget trên website kết nối được.</li>
-    <li style="margin-bottom: 8px;"><strong>Giao diện:</strong> đọc và ghi một số tệp của theme bạn chọn để cài tự động khối đánh giá, huy hiệu số sao và mã JSON-LD; mỗi lần cài đều ghi rõ thay đổi trong bản xem trước và có nút gỡ để trả theme về như trước.</li>
+    <li style="margin-bottom: 8px;"><strong>Script Tag:</strong> đăng ký loader CSS/JS cho toàn bộ trang của cửa hàng sau khi cài; bạn có thể tắt hoặc bật lại trong trang quản trị. Ứng dụng không đọc/ghi tệp theme.</li>
     <li style="margin-bottom: 8px;">Dữ liệu đánh giá và hỏi đáp lưu trên hạ tầng Cloudflare; ảnh và video lưu trên Cloudflare R2. Khi gỡ ứng dụng, mã truy cập bị vô hiệu và dữ liệu đối chiếu đơn hàng được xoá sau 90 ngày nếu bạn không cài lại. Đánh giá, hỏi đáp và ảnh, video của khách được giữ lại để khôi phục khi bạn cài lại ứng dụng.</li>
   </ul>
 

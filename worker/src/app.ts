@@ -24,8 +24,8 @@ import { OpsController } from './core/ops/ops.controller';
 import { OpsService } from './core/ops/ops.service';
 import { OutboundDispatcherService } from './core/outbound/outbound-dispatcher.service';
 import { OutboundWebhookController } from './core/outbound/outbound-webhook.controller';
-import { ThemeInstallController } from './core/theme-install/theme-install.controller';
-import { ThemeInstallService } from './core/theme-install/theme-install.service';
+import { ScriptTagController } from './core/script-tag/script-tag.controller';
+import { ScriptTagService } from './core/script-tag/script-tag.service';
 import { OutboundWebhookService } from './core/outbound/outbound-webhook.service';
 import { PurchaseStoreService } from './core/purchase/purchase-store.service';
 import { PublicQnaController } from './core/qna/public-qna.controller';
@@ -345,6 +345,7 @@ export const createApp = (
   const sapoApiService = new SapoApiService(env);
   const webhookRegistrationService = new WebhookRegistrationService(sapoApiService, env, prismaAsService);
   const storefrontService = new StorefrontService(sapoApiService, env);
+  const scriptTagService = new ScriptTagService(env, sapoApiService);
   const uninstallService = new UninstallService(
     prismaAsService,
     redisAsService,
@@ -366,6 +367,7 @@ export const createApp = (
     webhookRegistrationService,
     storefrontService,
     catalogSync,
+    scriptTagService,
     options.waitUntil,
   );
 
@@ -460,7 +462,6 @@ export const createApp = (
   );
   const aiService = new AiService(env, rateLimit, workerEnv.AI ?? null);
   const highlightsService = new HighlightsService(prismaAsService, aiService, redisAsService, reviewService, options.waitUntil);
-  const themeInstallService = new ThemeInstallService(env, sapoService, sapoApiService, aiService, redisAsService);
 
   const reflector = new Reflector();
   const shopAuthGuard = new ShopAuthGuard(env, sessionService, sapoService, reflector);
@@ -479,7 +480,7 @@ export const createApp = (
   const mediaController = new MediaController(mediaService);
   const outboundWebhookController = new OutboundWebhookController(outboundWebhookService);
   const aiController = new AiController(aiService, highlightsService);
-  const themeInstallController = new ThemeInstallController(themeInstallService);
+  const scriptTagController = new ScriptTagController(scriptTagService, sapoService);
 
   const requireShopAuth = async (req: ExpressReqLike, res: ExpressResLike): Promise<void> => {
     await shopAuthGuard.canActivate({
@@ -1387,29 +1388,23 @@ export const createApp = (
     return finalizeResponse(res, out);
   });
 
-  // Admin Theme Install Routes
-  app.get('/api/admin/theme-install/themes', async (c) => {
+  // Admin Script Tag Routes
+  app.get('/api/admin/script-tag', async (c) => {
     const { req, res } = await buildExpressAdapters(c);
     await requireShopAuth(req, res);
-    const out = await themeInstallController.themes(req as never);
+    const out = await scriptTagController.status(req as never);
     return finalizeResponse(res, out);
   });
-  app.post('/api/admin/theme-install/plan', async (c) => {
-    const { req, res } = await buildExpressAdapters(c, { parseBody: true });
+  app.post('/api/admin/script-tag', async (c) => {
+    const { req, res } = await buildExpressAdapters(c);
     await requireShopAuth(req, res);
-    const out = await themeInstallController.plan(req as never);
+    const out = await scriptTagController.enable(req as never);
     return finalizeResponse(res, out);
   });
-  app.post('/api/admin/theme-install/apply', async (c) => {
-    const { req, res } = await buildExpressAdapters(c, { parseBody: true });
+  app.delete('/api/admin/script-tag', async (c) => {
+    const { req, res } = await buildExpressAdapters(c);
     await requireShopAuth(req, res);
-    const out = await themeInstallController.apply(req as never);
-    return finalizeResponse(res, out);
-  });
-  app.post('/api/admin/theme-install/uninstall', async (c) => {
-    const { req, res } = await buildExpressAdapters(c, { parseBody: true });
-    await requireShopAuth(req, res);
-    const out = await themeInstallController.uninstall(req as never);
+    const out = await scriptTagController.disable(req as never);
     return finalizeResponse(res, out);
   });
 

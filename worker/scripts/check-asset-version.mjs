@@ -1,23 +1,27 @@
-import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 
-const hashOf = (file) => createHash('sha256').update(readFileSync(new URL(`../public/storefront/${file}`, import.meta.url))).digest('hex').slice(0, 10);
-const templates = readFileSync(new URL('../src/core/theme-install/theme-templates.ts', import.meta.url), 'utf8');
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 let failed = 0;
-for (const file of ['f1genz-storefront.js', 'f1genz-storefront.css']) {
-  const key = file.endsWith('.css') ? 'css' : 'js';
-  const match = new RegExp(`${key}: '([0-9a-f]{10})'`).exec(templates);
-  const actual = hashOf(file);
-  if (!match || match[1] !== actual) {
-    console.error(`STOREFRONT_ASSET_VERSION.${key} is ${match ? match[1] : 'missing'} but ${file} hashes to ${actual}; bump it in worker/src/core/theme-install/theme-templates.ts`);
+for (const file of ['public/storefront/f1genz-storefront.js', 'public/storefront/f1genz-storefront.css']) {
+  if (!read(file).trim()) {
+    console.error(`${file} is empty; the Script Tag loader served to merchants would 404 or no-op`);
     failed = 1;
   }
 }
-const schemaBwt = readFileSync(new URL('../../storefront/theme/f1genz-product-schema.bwt', import.meta.url), 'utf8');
-const embedded = /SCHEMA_SNIPPET_BODY = `([^`]*)`/.exec(templates);
-if (!embedded || embedded[1].trim() !== schemaBwt.trim()) {
-  console.error('SCHEMA_SNIPPET_BODY in worker/src/core/theme-install/theme-templates.ts no longer matches storefront/theme/f1genz-product-schema.bwt');
+
+const router = read('src/index.ts');
+for (const path of ['/storefront/f1genz-storefront.js', '/storefront/f1genz-storefront.css']) {
+  if (!router.includes(path)) {
+    console.error(`src/index.ts no longer serves ${path}, which core/script-tag/script-tag.service.ts registers as the Script Tag src`);
+    failed = 1;
+  }
+}
+
+const scriptTag = read('src/core/script-tag/script-tag.service.ts');
+if (!scriptTag.includes('/storefront/f1genz-storefront.js')) {
+  console.error('core/script-tag/script-tag.service.ts no longer points the Script Tag at /storefront/f1genz-storefront.js');
   failed = 1;
 }
+
 process.exit(failed);

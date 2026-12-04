@@ -364,6 +364,7 @@ describe('Durability & Indexing fixes (P1-8, P1-9, P1-10, P1-11)', () => {
       { registerForInstall } as never,
       { writeStorefrontConfig } as never,
       { backfillStore } as never,
+      { ensure: vi.fn().mockResolvedValue({ installed: true, src: 'loader.js' }) } as never,
       (p) => {
         scheduled.push(p);
       },

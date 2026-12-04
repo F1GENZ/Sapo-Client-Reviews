@@ -11,9 +11,7 @@ import type {
   SapoMetafieldUpdatePayload,
   SapoProduct,
   SapoShop,
-  SapoTheme,
-  SapoThemeAsset,
-  SapoThemeAssetMeta,
+  SapoScriptTag,
   SapoWebhook,
 } from './sapo.types';
 import { normalizeMetafieldPayload } from './sapo.types';
@@ -373,68 +371,66 @@ export class SapoApiService {
     await this.fetch(storeDomain, accessToken, `/webhooks/${webhookId}.json`, { method: 'DELETE' });
   }
 
-  private async themeRequest(storeDomain: string, accessToken: string, path: string, init: RequestInit = {}): Promise<Response> {
+  private async scriptTagRequest(storeDomain: string, accessToken: string, path: string, init: RequestInit = {}): Promise<Response> {
     try {
       return await this.fetch(storeDomain, accessToken, path, init);
     } catch (error) {
       if (error instanceof ResponseError && (error.status === 401 || error.status === 403)) {
         throw new ForbiddenException({
-          code: 'theme_scope_missing',
-          message: 'Ứng dụng chưa được cấp quyền đọc/ghi theme. Cần cấp quyền lại cho ứng dụng.',
+          code: 'script_tag_scope_missing',
+          message: 'Ứng dụng chưa được cấp quyền Script Tag. Cần cấp quyền lại cho ứng dụng.',
         });
       }
       throw error;
     }
   }
 
-  async listThemes(storeDomain: string, accessToken: string): Promise<SapoTheme[]> {
-    const res = await this.themeRequest(storeDomain, accessToken, '/themes.json');
-    const payload = await res.json() as { themes?: SapoTheme[] };
-    return payload.themes ?? [];
+  async listScriptTags(storeDomain: string, accessToken: string): Promise<SapoScriptTag[]> {
+    const res = await this.scriptTagRequest(storeDomain, accessToken, '/script_tags.json?limit=250');
+    const payload = await res.json() as { script_tags?: SapoScriptTag[] };
+    return payload.script_tags ?? [];
   }
 
-  async listThemeAssets(storeDomain: string, accessToken: string, themeId: string): Promise<SapoThemeAssetMeta[]> {
-    assertNumericId(themeId, 'themeId');
-    const res = await this.themeRequest(storeDomain, accessToken, `/themes/${themeId}/assets.json`);
-    const payload = await res.json() as { assets?: SapoThemeAssetMeta[] };
-    return payload.assets ?? [];
-  }
-
-  async getThemeAsset(storeDomain: string, accessToken: string, themeId: string, key: string): Promise<SapoThemeAsset | null> {
-    assertNumericId(themeId, 'themeId');
-    const qp = new URLSearchParams({ key });
+  async createScriptTag(storeDomain: string, accessToken: string, src: string): Promise<SapoScriptTag> {
+    let res: Response;
     try {
-      const res = await this.themeRequest(storeDomain, accessToken, `/themes/${themeId}/assets.json?${qp.toString()}`);
-      const payload = await res.json() as { asset?: SapoThemeAsset };
-      return payload.asset ?? null;
-    } catch (error) {
-      if (error instanceof ResponseError && error.status === 404) return null;
-      throw error;
-    }
-  }
-
-  async putThemeAsset(storeDomain: string, accessToken: string, themeId: string, key: string, value: string): Promise<void> {
-    assertNumericId(themeId, 'themeId');
-    try {
-      await this.themeRequest(storeDomain, accessToken, `/themes/${themeId}/assets.json`, {
-        method: 'PUT',
+      res = await this.scriptTagRequest(storeDomain, accessToken, '/script_tags.json', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ asset: { key, value } }),
+        body: JSON.stringify({ script_tag: { event: 'onload', src } }),
       });
     } catch (error) {
       if (error instanceof ResponseError) {
-        this.logger.warn(`Sapo putThemeAsset failed store=${storeDomain} theme=${themeId} key=${key} status=${error.status}`);
-        throw new BadRequestException({ message: 'Sapo ghi file theme thất bại', status: error.status, key });
+        this.logger.warn(`Sapo createScriptTag failed store=${storeDomain} status=${error.status}`);
+        throw new BadRequestException({ message: 'Sapo tạo Script Tag thất bại', status: error.status });
+      }
+      throw error;
+    }
+    const payload = await res.json() as { script_tag?: SapoScriptTag };
+    if (!payload.script_tag) throw new BadGatewayException('Sapo create script tag returned no script tag');
+    return payload.script_tag;
+  }
+
+  async updateScriptTag(storeDomain: string, accessToken: string, scriptTagId: number, src: string): Promise<void> {
+    assertNumericId(String(scriptTagId), 'scriptTagId');
+    try {
+      await this.scriptTagRequest(storeDomain, accessToken, `/script_tags/${scriptTagId}.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ script_tag: { id: scriptTagId, src } }),
+      });
+    } catch (error) {
+      if (error instanceof ResponseError) {
+        throw new BadRequestException({ message: 'Sapo cập nhật Script Tag thất bại', status: error.status });
       }
       throw error;
     }
   }
 
-  async deleteThemeAsset(storeDomain: string, accessToken: string, themeId: string, key: string): Promise<void> {
-    assertNumericId(themeId, 'themeId');
-    const qp = new URLSearchParams({ key });
+  async deleteScriptTag(storeDomain: string, accessToken: string, scriptTagId: number): Promise<void> {
+    assertNumericId(String(scriptTagId), 'scriptTagId');
     try {
-      await this.themeRequest(storeDomain, accessToken, `/themes/${themeId}/assets.json?${qp.toString()}`, { method: 'DELETE' });
+      await this.scriptTagRequest(storeDomain, accessToken, `/script_tags/${scriptTagId}.json`, { method: 'DELETE' });
     } catch (error) {
       if (error instanceof ResponseError && error.status === 404) return;
       throw error;

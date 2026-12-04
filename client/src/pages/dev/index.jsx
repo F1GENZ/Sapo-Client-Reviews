@@ -2,25 +2,15 @@ import Link from "../../components/StoreLink";
 import AdminLayout from "../../components/layout/AdminLayout";
 import { getStoreDomain } from "../../common/AuthStorage";
 import { toast } from "../../common/toast";
-import ThemeInstallCard from "./ThemeInstallCard";
+import ScriptTagCard from "./ScriptTagCard";
 import { Alert, Breadcrumb, Button, Card, Collapse, Flex, Tag, Typography } from "antd";
 import { CopyOutlined, HomeOutlined } from "@ant-design/icons";
 
 const { Title, Text, Paragraph } = Typography;
 
 const STORE_DOMAIN_PLACEHOLDER = "ten-cua-hang.mysapo.net";
-const API_URL_PLACEHOLDER = "https://API_HOST";
 
-const buildSnippets = ({ apiUrl, storeDomain }) => ({
-  assets: `<script>
-  window.__F1GENZ_STOREFRONT_CONFIG = {
-    apiUrl: "${apiUrl}",
-    storeDomain: "${storeDomain}"
-  };
-</script>
-<link rel="stylesheet" href="${apiUrl}/storefront/f1genz-storefront.css">
-<script src="${apiUrl}/storefront/f1genz-storefront.js" defer></script>`,
-
+const buildSnippets = ({ storeDomain }) => ({
   productWidget: `<f1genz-reviews
   product-id="{{ product.id }}"
   storeDomain="${storeDomain}"
@@ -86,22 +76,8 @@ const CodeBlock = ({ code }) => {
 
 const buildManualSteps = (snippets) => [
   {
-    key: "assets",
-    label: <Text strong>1. Loader CSS/JS (layout)</Text>,
-    children: (
-      <>
-        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          Dán trước <Text code>{`</body>`}</Text> trong layout chính. <Text code>apiUrl</Text> là host API của app, không phải domain Pages admin
-          (nếu bản build chưa có <Text code>VITE_STOREFRONT_API_URL</Text>, thay <Text code>{API_URL_PLACEHOLDER}</Text>).
-          <Text code>storeDomain</Text> luôn là tên miền <Text code>.mysapo.net</Text> của shop.
-        </Paragraph>
-        <CodeBlock code={snippets.assets} />
-      </>
-    ),
-  },
-  {
     key: "product-widget",
-    label: <Text strong>2. Khối đánh giá và hỏi đáp (trang sản phẩm)</Text>,
+    label: <Text strong>1. Khối đánh giá và hỏi đáp (trang sản phẩm)</Text>,
     children: (
       <>
         <Paragraph type="secondary" style={{ marginBottom: 0 }}>
@@ -113,7 +89,7 @@ const buildManualSteps = (snippets) => [
   },
   {
     key: "product-card",
-    label: <Text strong>3. Badge số sao (thẻ sản phẩm)</Text>,
+    label: <Text strong>2. Badge số sao (thẻ sản phẩm)</Text>,
     children: (
       <>
         <Paragraph type="secondary" style={{ marginBottom: 0 }}>
@@ -128,7 +104,6 @@ const buildManualSteps = (snippets) => [
 
 const DevGuidePage = () => {
   const snippets = buildSnippets({
-    apiUrl: (import.meta.env.VITE_STOREFRONT_API_URL || "").replace(/\/+$/, "") || API_URL_PLACEHOLDER,
     storeDomain: getStoreDomain() || STORE_DOMAIN_PLACEHOLDER,
   });
 
@@ -150,11 +125,11 @@ const DevGuidePage = () => {
           </Link>
         </Flex>
 
-        <ThemeInstallCard />
+        <ScriptTagCard />
 
         <Card size="small" style={{ borderRadius: 12, marginBottom: 16 }} styles={{ body: { padding: "12px 16px" } }}>
           <Text strong>Dán tay </Text>
-          <Text type="secondary">khi theme tuỳ biến nhiều và cài tự động không phù hợp. Mỗi thành phần chỉ dán một lần.</Text>
+          <Text type="secondary">hai chỗ còn lại: khối đánh giá trên trang sản phẩm và badge trên thẻ sản phẩm. Loader đã tự gắn ở trên nên không phải sửa layout. Mỗi chỗ chỉ dán một lần.</Text>
           <Collapse ghost expandIconPosition="end" items={buildManualSteps(snippets)} style={{ marginTop: 8 }} />
         </Card>
 
@@ -165,9 +140,9 @@ const DevGuidePage = () => {
           description={
             <Flex vertical gap={4}>
               <Text type="secondary">Mở sản phẩm có đánh giá đã duyệt: khối đánh giá hiện, badge hiện ở trang danh sách.</Text>
-              <Text type="secondary">Console không có lỗi <Text code>[f1genz-storefront]</Text>; <Text code>No API URL</Text> nghĩa là thiếu <Text code>apiUrl</Text> ở mục 1.</Text>
+              <Text type="secondary">Console không có lỗi <Text code>[f1genz-storefront]</Text>; <Text code>No API URL</Text> nghĩa là loader chưa tải được.</Text>
               <Text type="secondary">Rich Results Test thấy <Text code>Offers</Text> và <Text code>AggregateRating</Text> hợp lệ.</Text>
-              <Text type="secondary">Đổi theme thì chạy lại Cài tự động hoặc dán lại các đoạn trên.</Text>
+              <Text type="secondary">Đổi theme thì dán lại hai đoạn trên; loader tự theo cửa hàng, không phải gắn lại.</Text>
             </Flex>
           }
         />
