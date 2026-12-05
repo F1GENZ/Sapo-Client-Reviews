@@ -281,13 +281,18 @@ describe('f1genz-sapo-reviews-api Cloudflare Worker (StoreDO SQLite + Edge Cache
     }
   });
 
-  it('serves /livez, /health, /healthz, /api/healthz, /readyz, storefront static assets, and CORS preflights', async () => {
-    for (const path of ['/livez', '/health', '/healthz', '/api/healthz']) {
+  it('serves /livez, /health, /healthz, /api/health, /api/healthz, /readyz, storefront static assets, and CORS preflights', async () => {
+    for (const path of ['/livez', '/health', '/healthz', '/api/health', '/api/healthz']) {
       const res = await SELF.fetch(`https://api-sapo-reviews.f1genz.dev${path}`);
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true });
       expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
     }
+
+    const reviewsHostHealth = await SELF.fetch('https://reviews-sapo.f1genz.dev/api/health');
+    expect(reviewsHostHealth.status).toBe(200);
+    expect(await reviewsHostHealth.json()).toEqual({ ok: true });
+    expect(reviewsHostHealth.headers.get('X-Content-Type-Options')).toBe('nosniff');
 
     const unauthReady = await SELF.fetch('https://api-sapo-reviews.f1genz.dev/readyz');
     expect(unauthReady.status).toBe(401);

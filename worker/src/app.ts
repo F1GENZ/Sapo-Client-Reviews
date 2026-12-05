@@ -581,6 +581,7 @@ export const createApp = (
   app.get('/livez', () => new Response(JSON.stringify(healthController.livez()), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }));
   app.get('/health', () => new Response(JSON.stringify(healthController.livez()), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }));
   app.get('/healthz', () => new Response(JSON.stringify(healthController.livez()), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }));
+  app.get('/api/health', () => new Response(JSON.stringify(healthController.livez()), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }));
   app.get('/api/healthz', () => new Response(JSON.stringify(healthController.livez()), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }));
   app.get('/readyz', async (c) => {
     const result = await healthController.readyz(c.req.header('authorization'));

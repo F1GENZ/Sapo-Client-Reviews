@@ -123,7 +123,11 @@ export default {
     // 1. Fast edge health probes
     if (
       request.method === 'GET' &&
-      (url.pathname === '/livez' || url.pathname === '/health' || url.pathname === '/healthz' || url.pathname === '/api/healthz')
+      (url.pathname === '/livez' ||
+        url.pathname === '/health' ||
+        url.pathname === '/healthz' ||
+        url.pathname === '/api/health' ||
+        url.pathname === '/api/healthz')
     ) {
       return recordSapoAnalytics(
         env,
