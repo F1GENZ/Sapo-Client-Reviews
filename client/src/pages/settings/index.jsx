@@ -695,8 +695,9 @@ const StorefrontPreview = ({ config, reviewCount: reviewCountProp, activeTab }) 
         }
         .f1g-preview *, .f1g-preview *::before, .f1g-preview *::after { box-sizing: border-box; }
         .f1g-preview :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-          outline: 2px solid var(--f1g-accent) !important;
-          outline-offset: 2px !important;
+          outline: none;
+          border-color: var(--f1g-accent);
+          background-color: var(--f1g-bg-alt);
         }
 
         .f1g-preview .f1g-title {

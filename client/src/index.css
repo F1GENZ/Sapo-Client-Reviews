@@ -10,6 +10,10 @@ html, body, #root {
   margin: 0;
 }
 
+*, *::before, *::after, :focus, :focus-visible, :focus-within {
+  outline: none;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -80,8 +84,8 @@ body {
 }
 
 .f1g-error-panel button:focus-visible {
-  outline: 2px solid #1677ff;
-  outline-offset: 2px;
+  background: #0958d9;
+  border-color: #0958d9;
 }
 
 .f1g-auth-shell {
@@ -172,8 +176,8 @@ body {
 }
 
 .f1g-auth-panel button:focus-visible {
-  outline: 2px solid #1677ff;
-  outline-offset: 2px;
+  background: #0958d9;
+  border-color: #0958d9;
 }
 
 .f1g-auth-form {
@@ -202,8 +206,7 @@ body {
 }
 
 .f1g-auth-form input:focus-visible {
-  outline: 2px solid #1677ff;
-  outline-offset: 1px;
+  border-color: #1677ff;
 }
 
 .f1g-auth-form input[aria-invalid="true"] {
@@ -331,8 +334,8 @@ a:hover {
 .f1g-admin-layout .ant-btn:focus-visible,
 .f1g-admin-layout a:focus-visible,
 .f1g-admin-layout [role="button"]:focus-visible {
-  outline: 2px solid #1677ff;
-  outline-offset: 2px;
+  border-color: #1677ff;
+  background-color: rgba(22, 119, 255, 0.06);
 }
 
 .f1g-admin-layout .f1g-color-trigger {
@@ -348,7 +351,7 @@ a:hover {
 .f1g-admin-layout .ant-picker-focused {
   outline: none !important;
   border-color: #0958d9 !important;
-  box-shadow: 0 0 0 3px rgba(9, 88, 217, 0.28) !important;
+  box-shadow: none !important;
 }
 
 .f1g-admin-layout .ant-input-affix-wrapper .ant-input:focus {
@@ -485,8 +488,7 @@ a:hover {
 }
 
 .f1g-product-search-item:focus-visible {
-  outline: 2px solid #1677ff;
-  outline-offset: -2px;
+  background: #e6f4ff;
 }
 
 .f1g-product-search-thumb {

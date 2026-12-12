@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ShopAuthGuard } from '../common/guards/shop-auth.guard';
 import { STORE_DOMAIN_RE } from '../common/security/public-limits';
+import { EntitlementService } from '../billing/entitlement.service';
 import { CreateOutboundWebhookDto, DeliveryQueryDto, UpdateOutboundWebhookDto } from './outbound-webhook.dto';
 import { OutboundWebhookService } from './outbound-webhook.service';
 
@@ -29,7 +30,10 @@ function requireStore(req: AuthRequest): string {
 @Controller('api/admin/outbound-webhooks')
 @UseGuards(ShopAuthGuard)
 export class OutboundWebhookController {
-  constructor(private readonly service: OutboundWebhookService) {}
+  constructor(
+    private readonly service: OutboundWebhookService,
+    private readonly entitlement?: EntitlementService,
+  ) {}
 
   @Get('events')
   listEvents() {
@@ -47,7 +51,9 @@ export class OutboundWebhookController {
     dto: CreateOutboundWebhookDto,
     @Req() req: AuthRequest,
   ) {
-    return { data: await this.service.create(requireStore(req), dto) };
+    const storeDomain = requireStore(req);
+    await this.entitlement?.assertFeatureAllowed(storeDomain, 'outbound_webhooks');
+    return { data: await this.service.create(storeDomain, dto) };
   }
 
   @Put(':id')
@@ -72,7 +78,9 @@ export class OutboundWebhookController {
 
   @Post(':id/test')
   async test(@Param('id') id: string, @Req() req: AuthRequest) {
-    return { data: await this.service.sendTest(requireStore(req), id) };
+    const storeDomain = requireStore(req);
+    await this.entitlement?.assertFeatureAllowed(storeDomain, 'outbound_webhooks');
+    return { data: await this.service.sendTest(storeDomain, id) };
   }
 
   @Get(':id/deliveries')

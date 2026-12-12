@@ -29,6 +29,7 @@ import { sanitizePublicMedia, type PublicIdentity } from './public-review-input'
 import { normalizePhone } from '../purchase/purchase-store.service';
 import { buildSliderPayload, resolveSliderSettings } from './slider-payload';
 import { HighlightsService } from '../ai/highlights.service';
+import { EntitlementService } from '../billing/entitlement.service';
 
 const IDENTITY_RATE_WINDOW_SECONDS = 3600;
 const IDENTITY_RATE_MAX = 30;
@@ -73,6 +74,7 @@ export class PublicReviewController {
     @Inject(APP_ENV) private readonly env: AppEnv,
     private readonly rateLimit: IngressRateLimitService,
     private readonly highlights: HighlightsService,
+    private readonly entitlement?: EntitlementService,
   ) {}
 
   private async assertPublicRate(
@@ -144,6 +146,9 @@ export class PublicReviewController {
     @Query('storeDomain') storeDomainQuery?: string,
   ) {
     const storeDomain = this.extractStoreDomain(storeDomainHeader, storeDomainQuery);
+    if (this.entitlement && !(await this.entitlement.isFeatureAllowed(storeDomain, 'ai_highlights'))) {
+      return { data: null };
+    }
     return { data: await this.highlights.getPublic(storeDomain, productId) };
   }
 

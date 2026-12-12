@@ -147,18 +147,28 @@ export const mergeReviewRequestConfig = (
     } else {
       const base = current.smtp ?? { host: '', port: 465, user: '', pass: '', from_email: '', from_name: '', tls: 'starttls' as const };
       const patch = dto.smtp;
+      const nextHost = patch.host !== undefined ? String(patch.host).trim() : base.host;
+      if (nextHost && (/[\r\n\0]/.test(nextHost) || /^(?:localhost|.*\.localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?)/i.test(nextHost))) {
+        invalid('smtp.host must be a public hostname');
+      }
+      const nextFromEmail = patch.from_email !== undefined ? String(patch.from_email).trim() : base.from_email;
+      const nextFromName = patch.from_name !== undefined ? String(patch.from_name).trim() : base.from_name;
+      if (/[\r\n\0]/.test(nextFromEmail) || /[\r\n\0]/.test(nextFromName)) {
+        invalid('smtp from fields must not contain newline characters');
+      }
+      const allowedPorts = new Set([465, 587, 2525]);
       next.smtp = {
-        host: patch.host !== undefined ? String(patch.host).trim() : base.host,
+        host: nextHost,
         port:
           patch.port !== undefined
-            ? Number.isInteger(patch.port) && (patch.port as number) >= 1 && (patch.port as number) <= 65535
+            ? Number.isInteger(patch.port) && allowedPorts.has(patch.port as number)
               ? (patch.port as number)
-              : invalid('smtp.port must be an integer 1-65535')
+              : invalid('smtp.port must be 465, 587, or 2525')
             : base.port,
         user: patch.user !== undefined ? String(patch.user).trim() : base.user,
         pass: patch.pass ? seal(String(patch.pass)) : base.pass,
-        from_email: patch.from_email !== undefined ? String(patch.from_email).trim() : base.from_email,
-        from_name: patch.from_name !== undefined ? String(patch.from_name).trim() : base.from_name,
+        from_email: nextFromEmail,
+        from_name: nextFromName,
         tls: patch.tls !== undefined ? (patch.tls === 'tls' ? 'tls' : 'starttls') : base.tls,
       };
     }

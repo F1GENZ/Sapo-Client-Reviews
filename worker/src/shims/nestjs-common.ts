@@ -97,8 +97,12 @@ export const GatewayTimeoutException = makeNamedHttpException(504, 'Gateway Time
 export class Logger {
   constructor(private readonly context?: string) {}
   log(_msg: unknown, ..._args: unknown[]): void {}
-  warn(_msg: unknown, ..._args: unknown[]): void {}
-  error(_msg: unknown, ..._args: unknown[]): void {}
+  warn(msg: unknown, ...args: unknown[]): void {
+    console.warn(this.context ? `[${this.context}]` : '[warn]', msg, ...args);
+  }
+  error(msg: unknown, ...args: unknown[]): void {
+    console.error(this.context ? `[${this.context}]` : '[error]', msg, ...args);
+  }
   debug(_msg: unknown, ..._args: unknown[]): void {}
   verbose(_msg: unknown, ..._args: unknown[]): void {}
 }

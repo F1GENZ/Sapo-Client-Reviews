@@ -6,7 +6,7 @@
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
   "upload_source_maps": true,
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "head_sampling_rate": 0.05 },
   "workers_dev": false,
   "preview_urls": false,
   "routes": [
@@ -30,7 +30,7 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/storefront/*", "/api/*"]
+    "run_worker_first": ["/api/*"]
   },
   "durable_objects": {
     "bindings": [
@@ -63,7 +63,8 @@
         "queue": "f1genz-sapo-reviews-events-queue",
         "max_batch_size": 20,
         "max_batch_timeout": 5,
-        "max_retries": 3
+        "max_retries": 3,
+        "dead_letter_queue": "f1genz-sapo-reviews-events-dlq"
       }
     ]
   },
@@ -97,6 +98,8 @@
     "WEBHOOK_RATE_LIMIT_WINDOW_SECONDS": "60",
     "WEBHOOK_RATE_LIMIT_MAX": "300",
     "WEBHOOK_AUTO_SUBSCRIBE": "true",
-    "AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast"
+    "AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast",
+    "BILLING_ENFORCEMENT_MODE": "shadow",
+    "MANUAL_PLAN_GRANTS": "[]"
   }
 }

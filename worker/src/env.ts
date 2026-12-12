@@ -1,4 +1,5 @@
 import type { AppEnv } from './core/config/env.schema';
+import { parseBillingEnforcementMode, parseManualPlanGrants } from './core/billing/entitlement.service';
 
 export interface WorkerEnv {
   STORE_DO?: DurableObjectNamespace;
@@ -56,6 +57,8 @@ export interface WorkerEnv {
   MIGRATION_IMPORT_TOKEN?: string;
   BUILD_SHA?: string;
   AI_MODEL?: string;
+  BILLING_ENFORCEMENT_MODE?: string;
+  MANUAL_PLAN_GRANTS?: string;
 }
 
 export const buildAppEnv = (raw: WorkerEnv): AppEnv => {
@@ -124,5 +127,7 @@ export const buildAppEnv = (raw: WorkerEnv): AppEnv => {
     BUILD_SHA: String(raw.BUILD_SHA ?? 'cloudflare-worker'),
 
     AI_MODEL: String(raw.AI_MODEL ?? '@cf/meta/llama-3.1-8b-instruct-fast'),
+    BILLING_ENFORCEMENT_MODE: parseBillingEnforcementMode(raw.BILLING_ENFORCEMENT_MODE),
+    MANUAL_PLAN_GRANTS: parseManualPlanGrants(raw.MANUAL_PLAN_GRANTS),
   };
 };

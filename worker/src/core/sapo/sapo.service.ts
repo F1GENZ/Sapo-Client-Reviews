@@ -14,6 +14,7 @@ import { StorefrontService } from '../storefront/storefront.service';
 import { WebhookRegistrationService } from './webhook-registration.service';
 import { CatalogSyncService } from '../catalog/catalog-sync.service';
 import { ScriptTagService } from '../script-tag/script-tag.service';
+import { EntitlementService } from '../billing/entitlement.service';
 
 const BLOCKED_STATUSES = new Set(['canceled', 'expired', 'needs_reinstall', 'declined', 'uninstalled']);
 
@@ -48,6 +49,7 @@ export class SapoService {
     private readonly catalogSync: CatalogSyncService,
     private readonly scriptTags: ScriptTagService,
     private readonly scheduleBackground?: (promise: Promise<unknown>) => void,
+    private readonly entitlement?: EntitlementService,
   ) {}
 
   private buildAuthorizeUrl(input: { flow: 'login' | 'install'; state: string; storeDomain?: string }): string {
@@ -155,13 +157,20 @@ export class SapoService {
       });
       this.logger.log(`[install] shop upserted id=${shopRow.id}`);
 
+      const resolvedEntitlement = this.entitlement
+        ? await this.entitlement.resolveEntitlement(storeDomain)
+        : null;
+      const initialFeaturesUnlocked = resolvedEntitlement
+        ? resolvedEntitlement.featuresUnlocked
+        : this.env.BILLING_ENFORCEMENT_MODE !== 'enforce';
+
       await this.prisma.appInstall.upsert({
         where: { storeDomain },
         create: {
           shopId: shopRow.id,
           storeDomain,
           status: 'active',
-          featuresUnlocked: true,
+          featuresUnlocked: initialFeaturesUnlocked,
           accessTokenCiphertext: encryptedToken.ciphertext,
           accessTokenIv: encryptedToken.iv,
           accessTokenTag: encryptedToken.tag,
@@ -170,7 +179,7 @@ export class SapoService {
         },
         update: {
           status: 'active',
-          featuresUnlocked: true,
+          featuresUnlocked: initialFeaturesUnlocked,
           accessTokenCiphertext: encryptedToken.ciphertext,
           accessTokenIv: encryptedToken.iv,
           accessTokenTag: encryptedToken.tag,
@@ -262,7 +271,7 @@ export class SapoService {
   }
 
   async getSessionProbe(storeDomain: string): Promise<Record<string, unknown>> {
-    const [install, domain] = await Promise.all([
+    const [install, domain, entitlement] = await Promise.all([
       this.prisma.appInstall.findUnique({ where: { storeDomain } }),
       this.prisma.shopDomain.findFirst({
         where: { storeDomain, active: true },
@@ -272,12 +281,18 @@ export class SapoService {
         this.logger.warn(`[session] shop domain lookup failed for ${storeDomain}: ${errorMessage(err)}`);
         return null;
       }),
+      this.entitlement ? this.entitlement.resolveEntitlement(storeDomain) : Promise.resolve(null),
     ]);
     return {
       storeDomain,
       shopDomain: domain?.domain,
       status: install?.status || 'unknown',
-      featuresUnlocked: install?.featuresUnlocked ?? true,
+      featuresUnlocked: entitlement ? entitlement.featuresUnlocked : (install?.featuresUnlocked ?? false),
+      plan: entitlement?.plan ?? 'free',
+      rawPlan: entitlement?.rawPlan ?? 'free',
+      entitlementSource: entitlement?.source ?? 'none',
+      billingEnforcementMode: entitlement?.enforcementMode ?? this.env.BILLING_ENFORCEMENT_MODE,
+      features: entitlement?.features,
       webhookStatus: install?.webhookRegistrationStatus || 'not_configured',
     };
   }

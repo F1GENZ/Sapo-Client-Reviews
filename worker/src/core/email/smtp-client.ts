@@ -163,11 +163,34 @@ const streamWire = (socket: Socket, serverHostname?: string): SmtpWire => {
   return wire;
 };
 
+const SMTP_ALLOWED_PORTS = new Set([465, 587, 2525]);
+const SMTP_HOSTNAME_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+const PRIVATE_OR_LOCAL_HOST_RE =
+  /^(?:localhost|.*\.localhost|.*\.local|.*\.internal|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?|\[?f[cd][0-9a-f]{2}:|\[?fe80:)/i;
+
+const assertNoControlChars = (value: string, label: string): void => {
+  if (/[\r\n\0]/.test(value)) {
+    throw new SmtpError('SMTP_SEND', `Invalid ${label}: control characters are forbidden`);
+  }
+};
+
+const assertSafeSmtpTarget = (host: string, port: number): void => {
+  const cleanHost = host.trim();
+  assertNoControlChars(cleanHost, 'SMTP host');
+  if (!SMTP_HOSTNAME_RE.test(cleanHost) || PRIVATE_OR_LOCAL_HOST_RE.test(cleanHost)) {
+    throw new SmtpError('SMTP_CONNECT', `Disallowed SMTP host: ${cleanHost}`);
+  }
+  if (!SMTP_ALLOWED_PORTS.has(port)) {
+    throw new SmtpError('SMTP_CONNECT', `Disallowed SMTP port: ${port} (allowed: 465, 587, 2525)`);
+  }
+};
+
 const defaultOpenWire = async (host: string, port: number, secure: boolean, wantStartTls: boolean): Promise<SmtpWire> => {
+  assertSafeSmtpTarget(host, port);
   try {
     const transport = secure ? 'on' : wantStartTls ? 'starttls' : 'off';
     const socket = connect({ hostname: host, port }, { secureTransport: transport, allowHalfOpen: false });
-    return streamWire(socket);
+    return streamWire(socket, host);
   } catch (error) {
     throw new SmtpError('SMTP_CONNECT', `Cannot connect to ${host}:${port}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -175,6 +198,10 @@ const defaultOpenWire = async (host: string, port: number, secure: boolean, want
 
 /** Sends one message over a fresh connection. Any failure leaves the socket closed. */
 const sendSmtpOnce = async (options: SmtpOptions, msg: SmtpMessage): Promise<void> => {
+  assertNoControlChars(options.host, 'SMTP host');
+  assertNoControlChars(msg.from, 'From header');
+  assertNoControlChars(msg.subject, 'Subject header');
+  for (const rcpt of msg.to) assertNoControlChars(rcpt, 'To header');
   const secure = options.tls ? options.tls === 'tls' : options.port === 465;
   const wantStartTls = !secure;
   const openWire = options.openWire ?? defaultOpenWire;

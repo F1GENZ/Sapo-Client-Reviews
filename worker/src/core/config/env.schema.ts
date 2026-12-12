@@ -1,5 +1,15 @@
 import { parseTrustProxy } from '../common/trust-proxy';
 import { assertEncryptionKey, assertUsableSecret, isPlaceholderSecret } from './secret-guard';
+import { parseBillingEnforcementMode, parseManualPlanGrants } from '../billing/entitlement.service';
+
+export type BillingEnforcementMode = 'shadow' | 'enforce';
+
+export type ManualPlanGrant = {
+  storeDomain: string;
+  plan: 'paid';
+  expires_at: number;
+  note: string;
+};
 
 export type AppEnv = {
   NODE_ENV: 'development' | 'test' | 'production';
@@ -52,6 +62,8 @@ export type AppEnv = {
   BUILD_SHA: string;
 
   AI_MODEL: string;
+  BILLING_ENFORCEMENT_MODE: BillingEnforcementMode;
+  MANUAL_PLAN_GRANTS: ManualPlanGrant[];
 };
 
 type RawEnv = Record<string, string | undefined>;
@@ -195,6 +207,8 @@ export const loadEnv = (env: RawEnv = process.env): AppEnv => {
     WEBHOOK_BODY_LIMIT: trim(env.WEBHOOK_BODY_LIMIT) || '256kb',
 
     AI_MODEL: trim(env.AI_MODEL) || '@cf/meta/llama-3.1-8b-instruct-fast',
+    BILLING_ENFORCEMENT_MODE: parseBillingEnforcementMode(trim(env.BILLING_ENFORCEMENT_MODE)),
+    MANUAL_PLAN_GRANTS: parseManualPlanGrants(trim(env.MANUAL_PLAN_GRANTS)),
 
     SAPO_CLIENT_ID: trim(env.SAPO_CLIENT_ID),
     SAPO_CLIENT_SECRET: trim(env.SAPO_CLIENT_SECRET),

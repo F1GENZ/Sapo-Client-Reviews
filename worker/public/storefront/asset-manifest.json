@@ -1,0 +1,15 @@
+{
+  "version": "5373aa4187c0",
+  "js": {
+    "sourceSha256": "986a579b17e5beb0a7a1b795c8c6f630bb94bbbf8fc8a4fba85695f1f22a45ee",
+    "bundleSha256": "afc5738219f6a71175c19c282d6cb3303db9daaf4a000e76fba932b67b3bb5f7",
+    "sourceBytes": 159874,
+    "bundleBytes": 99354,
+    "bundleGzipBytes": 26803
+  },
+  "css": {
+    "sha256": "cea1532ce10b9ea0788c1624ef0f8e978203a726a141164421a592a82c0013a6",
+    "bytes": 39995,
+    "gzipBytes": 6333
+  }
+}

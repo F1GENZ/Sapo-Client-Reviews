@@ -4,6 +4,7 @@ import { BadRequestException, HttpException, NotFoundException, PayloadTooLargeE
 import { AiController } from './core/ai/ai.controller';
 import { AiService } from './core/ai/ai.service';
 import { HighlightsService } from './core/ai/highlights.service';
+import { EntitlementService } from './core/billing/entitlement.service';
 import { CatalogProductStoreService } from './core/catalog/catalog-product-store.service';
 import { CatalogSyncService } from './core/catalog/catalog-sync.service';
 import { ProductsController } from './core/catalog/products.controller';
@@ -355,6 +356,7 @@ export const createApp = (
   );
   const catalogProductStore = new CatalogProductStoreService(prismaAsService);
   const catalogSync = new CatalogSyncService(sapoApiService, catalogProductStore, prismaAsService);
+  const entitlementService = new EntitlementService(env, prismaAsService);
   const sapoService = new SapoService(
     env,
     prismaAsService,
@@ -369,6 +371,7 @@ export const createApp = (
     catalogSync,
     scriptTagService,
     options.waitUntil,
+    entitlementService,
   );
 
   const purchaseStore = new PurchaseStoreService(prismaAsService, env);
@@ -469,7 +472,7 @@ export const createApp = (
 
   const healthController = new HealthController(env, prismaAsService, redisAsService);
   const sapoController = new SapoController(env, sapoService, hmacVerifier, sessionService, webhookService, rateLimit);
-  const publicReviewController = new PublicReviewController(reviewService, sapoService, env, rateLimit, highlightsService);
+  const publicReviewController = new PublicReviewController(reviewService, sapoService, env, rateLimit, highlightsService, entitlementService);
   const publicQnaController = new PublicQnaController(qnaService, reviewService, env, rateLimit);
   const publicMediaController = new PublicMediaController(mediaService, reviewService);
   const reviewController = new ReviewController(reviewService, reviewDataTools);
@@ -478,8 +481,8 @@ export const createApp = (
   const dashboardController = new DashboardController(dashboardService);
   const opsController = new OpsController(opsService);
   const mediaController = new MediaController(mediaService);
-  const outboundWebhookController = new OutboundWebhookController(outboundWebhookService);
-  const aiController = new AiController(aiService, highlightsService);
+  const outboundWebhookController = new OutboundWebhookController(outboundWebhookService, entitlementService);
+  const aiController = new AiController(aiService, highlightsService, entitlementService);
   const scriptTagController = new ScriptTagController(scriptTagService, sapoService);
 
   const requireShopAuth = async (req: ExpressReqLike, res: ExpressResLike): Promise<void> => {

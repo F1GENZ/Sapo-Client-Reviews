@@ -229,10 +229,11 @@ test('P2-1: storefront CSS copies contain zero decorative/focus outline declarat
   assert.doesNotMatch(srcCss, /outline-offset\s*:/i, 'CSS must not use outline-offset');
 });
 
-test('P2-2 & P2-3: storefront JS loads page 1 only on PDP init and shares CONFIG_CACHE in bootPopup', async () => {
+test('P2-2 & P2-3: storefront JS loads page 1 only on PDP init, shares CONFIG_CACHE in bootPopup, and ships minified', async () => {
   const srcJs = fs.readFileSync(storefrontJsPath, 'utf8');
   const pubJs = fs.readFileSync(path.join(repoRoot, 'worker/public/storefront/f1genz-storefront.js'), 'utf8');
-  assert.equal(srcJs, pubJs, 'storefront JS copies must stay byte-identical');
+  assert.ok(pubJs.length > 0 && pubJs.length < srcJs.length, 'published storefront JS must be minified smaller than readable source');
+  assert.doesNotThrow(() => new Function(pubJs), 'minified storefront JS must parse cleanly');
   assert.doesNotMatch(srcJs, /function fetchAllPublicPages/, 'must not eagerly fetch all pages on PDP load');
   assert.match(srcJs, /config = await getWidgetConfig\(api, storeDomain\)/, 'bootPopup must reuse getWidgetConfig cache');
   assert.match(srcJs, /const resolved = resolveRuntimeApiUrl\(\)/, 'popupApiBase must fallback to resolveRuntimeApiUrl');

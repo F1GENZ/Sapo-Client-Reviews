@@ -53,11 +53,18 @@ export const renderReviewRequestEmail = (
   templates: { subject_tpl: string; body_tpl: string; discount_code: string },
   vars: Omit<TemplateVars, 'discount_code'>,
 ): RenderedEmail => {
-  const all: TemplateVars = { ...vars, discount_code: templates.discount_code };
+  const rawAll: TemplateVars = { ...vars, discount_code: templates.discount_code };
+  const htmlAll: TemplateVars = {
+    customer_name: escapeHtml(vars.customer_name),
+    shop_name: escapeHtml(vars.shop_name),
+    review_link: escapeHtml(vars.review_link),
+    products: vars.products,
+    discount_code: escapeHtml(templates.discount_code),
+  };
   const body = templates.body_tpl || DEFAULT_BODY_TPL;
   // The discount line is appended only when a code exists, so a template never shows an empty code block.
-  const html = renderTemplate(templates.discount_code ? `${body}\n${DISCOUNT_BLOCK}` : body, all);
-  return { subject: renderTemplate(templates.subject_tpl || DEFAULT_SUBJECT_TPL, all), html, text: htmlToText(html) };
+  const html = renderTemplate(templates.discount_code ? `${body}\n${DISCOUNT_BLOCK}` : body, htmlAll);
+  return { subject: renderTemplate(templates.subject_tpl || DEFAULT_SUBJECT_TPL, rawAll), html, text: htmlToText(html) };
 };
 
 export const escapeHtml = (value: string): string =>

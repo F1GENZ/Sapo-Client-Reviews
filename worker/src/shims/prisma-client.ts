@@ -54,6 +54,20 @@ export interface ShopDomain {
   updatedAt: Date;
 }
 
+export interface ShopBilling {
+  id: string;
+  shopId: string;
+  storeDomain: string;
+  plan: string;
+  status: string;
+  isActive: boolean;
+  isPaid: boolean;
+  expiresAt: Date | null;
+  payload: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface SubscriptionSnapshot {
   id: string;
   shopId: string | null;
@@ -352,6 +366,7 @@ export class PrismaClient {
   readonly outboundWebhookDelivery!: ModelDelegate<OutboundWebhookDelivery>;
   readonly reviewRequestEmail!: ModelDelegate<ReviewRequestEmail>;
   readonly aiHighlight!: ModelDelegate<AiHighlight>;
+  readonly shopBilling!: ModelDelegate<ShopBilling>;
 
   async $connect(): Promise<void> {}
   async $disconnect(): Promise<void> {}

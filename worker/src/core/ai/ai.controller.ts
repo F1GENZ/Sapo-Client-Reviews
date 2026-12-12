@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ShopAuthGuard } from '../common/guards/shop-auth.guard';
 import { NUMERIC_ID_RE, STORE_DOMAIN_RE } from '../common/security/public-limits';
+import { EntitlementService } from '../billing/entitlement.service';
 import { GenerateHighlightsDto, ReplySuggestionDto } from './ai.dto';
 import { AiService, WORKERS_AI_FALLBACK_MODEL } from './ai.service';
 import { HighlightsService } from './highlights.service';
@@ -30,6 +31,7 @@ export class AiController {
   constructor(
     private readonly ai: AiService,
     private readonly highlights: HighlightsService,
+    private readonly entitlement?: EntitlementService,
   ) {}
 
   @Get('status')
@@ -58,7 +60,9 @@ export class AiController {
     dto: ReplySuggestionDto,
     @Req() req: AuthRequest,
   ) {
-    return { data: await this.ai.suggestReply(requireStore(req), dto) };
+    const storeDomain = requireStore(req);
+    await this.entitlement?.assertFeatureAllowed(storeDomain, 'ai_reply');
+    return { data: await this.ai.suggestReply(storeDomain, dto) };
   }
 
   @Post('highlights')
@@ -67,7 +71,9 @@ export class AiController {
     dto: GenerateHighlightsDto,
     @Req() req: AuthRequest,
   ) {
-    const outcome = await this.highlights.generateAdmin(requireStore(req), dto.productId, dto.force === true);
+    const storeDomain = requireStore(req);
+    await this.entitlement?.assertFeatureAllowed(storeDomain, 'ai_highlights');
+    const outcome = await this.highlights.generateAdmin(storeDomain, dto.productId, dto.force === true);
     return { data: outcome };
   }
 
