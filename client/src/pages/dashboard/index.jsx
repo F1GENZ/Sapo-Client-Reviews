@@ -1,8 +1,15 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { fetchDashboardOverview } from "../../common/ApiService";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  enableScriptTag,
+  fetchAppSession,
+  fetchDashboardOverview,
+  fetchScriptTagStatus,
+} from "../../common/ApiService";
 import { getStoreDomain } from "../../common/AuthStorage";
+import { getErrorMessage } from "../../common/getErrorMessage";
 import { shopQueryKeys } from "../../common/queryKeys";
+import { toast } from "../../common/toast";
 import AdminLayout from "../../components/layout/AdminLayout";
 import { useStoreRoute } from "../../hooks/useStoreRoute";
 import {
@@ -18,6 +25,7 @@ import {
   Progress,
   Rate,
   Row,
+  Space,
   Spin,
   Tag,
   Tooltip,
@@ -30,12 +38,17 @@ import {
   BarChartOutlined,
   CheckCircleFilled,
   ClockCircleOutlined,
+  CodeOutlined,
   CommentOutlined,
+  CreditCardOutlined,
+  CustomerServiceOutlined,
   FireFilled,
   HomeOutlined,
   MessageOutlined,
   PictureOutlined,
+  PlayCircleOutlined,
   QuestionCircleFilled,
+  ReloadOutlined,
   SafetyCertificateFilled,
   StarFilled,
   TrophyFilled,
@@ -51,10 +64,12 @@ const formatNumber = (value) => numberFormatter.format(Number(value || 0));
 const formatPercent = (value) => `${Math.round(Number(value || 0))}%`;
 
 const timeAgo = (ts) => {
-  const time = Number(ts || 0);
-  if (!time) return "";
+  if (ts === null || ts === undefined || ts === "") return "";
+  const numeric = typeof ts === "number" ? ts : Number(ts);
+  const time = Number.isFinite(numeric) && numeric > 0 ? numeric : Date.parse(String(ts));
+  if (!Number.isFinite(time) || time <= 0) return "";
   const diff = Math.max(0, Date.now() - time);
-  if (diff < 60000) return "Vừa xong";
+  if (diff < 60000) return "vừa xong";
   const minutes = Math.floor(diff / 60000);
   if (minutes < 60) return `${minutes} phút trước`;
   const hours = Math.floor(minutes / 60);
@@ -446,16 +461,56 @@ const RecentQuestionRow = ({ question, buildRoute }) => (
 
 const DashboardPage = () => {
   const { token } = theme.useToken();
+  const queryClient = useQueryClient();
   const storeDomain = getStoreDomain();
   const buildRoute = useStoreRoute();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: shopQueryKeys.dashboardOverview(storeDomain),
     queryFn: fetchDashboardOverview,
     staleTime: 2 * 60 * 1000,
     enabled: !!storeDomain,
   });
 
+  const { data: shopInfo } = useQuery({
+    queryKey: shopQueryKeys.shopInfo(storeDomain),
+    queryFn: fetchAppSession,
+    staleTime: 5 * 60 * 1000,
+    enabled: !!storeDomain,
+  });
+
+  const {
+    data: scriptTag,
+    isLoading: scriptTagLoading,
+    isError: scriptTagError,
+  } = useQuery({
+    queryKey: shopQueryKeys.scriptTag(storeDomain),
+    queryFn: fetchScriptTagStatus,
+    staleTime: 2 * 60 * 1000,
+    retry: false,
+    enabled: !!storeDomain,
+  });
+
+  const attachScriptTagMutation = useMutation({
+    mutationFn: enableScriptTag,
+    onSuccess: (next) => {
+      queryClient.setQueryData(shopQueryKeys.scriptTag(storeDomain), next);
+      toast.success("Đã gắn Script loader lên cửa hàng Sapo");
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Không thể gắn lại Script loader"));
+    },
+  });
+
   const overview = data || {};
+  const displayStoreName =
+    shopInfo?.shopName || shopInfo?.primaryDomain || shopInfo?.storeDomain || storeDomain || "Cửa hàng của bạn";
+  const supportEmailHref = `mailto:support@f1genz.com?subject=${encodeURIComponent(
+    `[F1GENZ Review Sapo] Hỗ trợ gắn widget miễn phí - ${storeDomain || displayStoreName}`,
+  )}&body=${encodeURIComponent(
+    `Xin chào đội ngũ F1GENZ,\n\nNhờ hỗ trợ gắn widget đánh giá vào theme cho cửa hàng Sapo:\n- Tên cửa hàng: ${displayStoreName}\n- Tên miền Sapo: ${storeDomain || "(chưa rõ)"}\n\nXin cảm ơn!`,
+  )}`;
+  const hasAnyData = Boolean(overview.totalReviews || overview.totalQuestions);
+  const lastUpdatedAgo = timeAgo(overview.lastUpdated);
   const pendingWork =
     Number(overview.statusCounts?.pending || 0) +
     Number(overview.statusCounts?.unreplied || 0) +
@@ -468,12 +523,12 @@ const DashboardPage = () => {
     : 0;
 
   const heroNote = useMemo(() => {
-    if (!overview.totalReviews && !overview.totalQuestions) {
-      return "Shop chưa có dữ liệu đánh giá hoặc hỏi đáp.";
+    if (!hasAnyData) {
+      return `${displayStoreName} chưa có dữ liệu đánh giá hoặc hỏi đáp.`;
     }
-    if (pendingWork > 0) return `${formatNumber(pendingWork)} mục cần xử lý`;
-    return "Mọi mục quan trọng đã được xử lý";
-  }, [overview.totalReviews, overview.totalQuestions, pendingWork]);
+    if (pendingWork > 0) return `${displayStoreName} · ${formatNumber(pendingWork)} mục cần xử lý`;
+    return `${displayStoreName} · Mọi mục quan trọng đã được xử lý`;
+  }, [displayStoreName, hasAnyData, pendingWork]);
 
   return (
     <AdminLayout>
@@ -497,18 +552,28 @@ const DashboardPage = () => {
           </div>
           <Flex align="center" gap={8} wrap="wrap">
             <Tag
-              color={!overview.totalReviews && !overview.totalQuestions ? "default" : pendingWork ? "gold" : "green"}
+              color={!hasAnyData ? "default" : pendingWork ? "gold" : "green"}
               style={{ margin: 0, padding: "4px 10px", borderRadius: 6 }}
             >
-              {!overview.totalReviews && !overview.totalQuestions
+              {!hasAnyData
                 ? "Chưa có dữ liệu"
                 : pendingWork
                   ? "Cần xử lý"
                   : "Ổn định"}
             </Tag>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {overview.lastUpdated ? `Cập nhật ${timeAgo(overview.lastUpdated)}` : "Chưa có hoạt động"}
-            </Text>
+            {hasAnyData && lastUpdatedAgo ? (
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                Cập nhật {lastUpdatedAgo}
+              </Text>
+            ) : null}
+            <Button
+              size="small"
+              icon={<ReloadOutlined />}
+              loading={isFetching}
+              onClick={() => refetch()}
+            >
+              Làm mới
+            </Button>
           </Flex>
         </Flex>
 
@@ -526,46 +591,145 @@ const DashboardPage = () => {
           <div style={{ textAlign: "center", padding: "88px 0" }}>
             <Spin size="large" />
           </div>
-        ) : !overview.totalReviews && !overview.totalQuestions ? (
-          <Card style={cardStyle} styles={{ body: { padding: 32 } }}>
-            <Flex vertical gap={16}>
-              <div>
-                <Title level={5} style={{ margin: 0 }}>Bắt đầu trong 3 bước</Title>
-                <Text type="secondary">
-                  Shop chưa có đánh giá nào nên tổng quan đang trống. Làm theo thứ tự dưới đây để widget hoạt động.
-                </Text>
-              </div>
-              <Flex vertical gap={12}>
-                <Flex align="flex-start" gap={12}>
-                  <Tag color="blue">1</Tag>
-                  <div>
-                    <Text strong>Gắn widget vào theme</Text>
-                    <div>
-                      <Text type="secondary">Khối đánh giá và badge dán tay theo hướng dẫn kỹ thuật.</Text>
-                    </div>
-                    <Link to={buildRoute("/dev")}>Mở hướng dẫn kỹ thuật →</Link>
-                  </div>
+        ) : !hasAnyData ? (
+          <Card style={cardStyle} styles={{ body: { padding: 24 } }}>
+            <Flex vertical gap={20}>
+              <Flex justify="space-between" align="flex-start" gap={12} wrap="wrap">
+                <div>
+                  <Title level={5} style={{ margin: 0 }}>
+                    Bắt đầu sử dụng trên {displayStoreName}
+                  </Title>
+                  <Text type="secondary" style={{ fontSize: 13 }}>
+                    Hoàn tất 3 bước ngắn dưới đây để khách hàng xem và gửi đánh giá ngay trên trang sản phẩm.
+                  </Text>
+                </div>
+                <Flex align="center" gap={8} wrap="wrap">
+                  {scriptTagLoading ? (
+                    <Tag color="default" style={{ margin: 0, padding: "4px 10px" }}>
+                      Đang kiểm tra Script loader…
+                    </Tag>
+                  ) : scriptTag?.installed ? (
+                    <Tag color="green" icon={<CheckCircleFilled />} style={{ margin: 0, padding: "4px 10px" }}>
+                      Script loader đã tự động gắn lên cửa hàng
+                    </Tag>
+                  ) : !scriptTagError ? (
+                    <Space size={8} wrap>
+                      <Tag color="gold" style={{ margin: 0, padding: "4px 10px" }}>
+                        Script loader chưa được gắn
+                      </Tag>
+                      <Button
+                        size="small"
+                        type="primary"
+                        loading={attachScriptTagMutation.isPending}
+                        onClick={() => attachScriptTagMutation.mutate()}
+                      >
+                        Gắn lại Script loader
+                      </Button>
+                    </Space>
+                  ) : null}
                 </Flex>
-                <Flex align="flex-start" gap={12}>
-                  <Tag color="blue">2</Tag>
-                  <div>
-                    <Text strong>Kiểm tra cấu hình</Text>
-                    <div>
-                      <Text type="secondary">Chọn màu, bố cục và điều kiện gửi đánh giá.</Text>
+              </Flex>
+
+              <Flex vertical gap={14}>
+                <div
+                  style={{
+                    padding: 16,
+                    borderRadius: 10,
+                    border: "1px solid #dbeafe",
+                    background: "#f8fbff",
+                  }}
+                >
+                  <Flex align="flex-start" gap={12}>
+                    <Tag color="blue" style={{ margin: 0, fontWeight: 700 }}>1</Tag>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Text strong style={{ fontSize: 14, display: "block" }}>
+                        Đặt vị trí hiển thị widget trên giao diện Sapo
+                      </Text>
+                      <Text type="secondary" style={{ fontSize: 13, display: "block", marginTop: 4, lineHeight: 1.55 }}>
+                        Bộ tải JS/CSS của ứng dụng đã tự động gắn vào cửa hàng qua Script Tag. Bạn chỉ cần dán 2 thẻ ngắn vào vị trí muốn hiện trên trang sản phẩm và thẻ sản phẩm — hoặc để kỹ thuật F1GENZ hỗ trợ gắn miễn phí trong vài phút.
+                      </Text>
+                      <Space wrap size={8} style={{ marginTop: 12 }}>
+                        <Button
+                          type="primary"
+                          icon={<PlayCircleOutlined />}
+                          href="/huong-dan/#video"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Xem hướng dẫn & Video
+                        </Button>
+                        <Link to={buildRoute("/dev")}>
+                          <Button icon={<CodeOutlined />}>
+                            Lấy 2 đoạn mã gắn theme
+                          </Button>
+                        </Link>
+                        <Button
+                          icon={<CustomerServiceOutlined />}
+                          href="https://zalo.me/f1genz"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Nhờ kỹ thuật F1GENZ gắn miễn phí
+                        </Button>
+                        <Button type="link" href={supportEmailHref} style={{ paddingInline: 4 }}>
+                          Hoặc gửi email hỗ trợ
+                        </Button>
+                      </Space>
                     </div>
-                    <Link to={buildRoute("/settings")}>Mở cấu hình →</Link>
-                  </div>
-                </Flex>
-                <Flex align="flex-start" gap={12}>
-                  <Tag color="blue">3</Tag>
-                  <div>
-                    <Text strong>Tạo hoặc nhập đánh giá đầu tiên</Text>
-                    <div>
-                      <Text type="secondary">Nhập từ CSV/JSON để giữ dữ liệu cũ, hoặc tạo thủ công.</Text>
+                  </Flex>
+                </div>
+
+                <div
+                  style={{
+                    padding: 16,
+                    borderRadius: 10,
+                    border: "1px solid #e5eaf2",
+                    background: "#ffffff",
+                  }}
+                >
+                  <Flex align="flex-start" gap={12}>
+                    <Tag color="blue" style={{ margin: 0, fontWeight: 700 }}>2</Tag>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Text strong style={{ fontSize: 14, display: "block" }}>
+                        Tùy chỉnh giao diện, bộ lọc & email xin đánh giá
+                      </Text>
+                      <Text type="secondary" style={{ fontSize: 13, display: "block", marginTop: 4 }}>
+                        Chọn màu sắc khớp với cửa hàng, bố cục danh sách/lưới, điều kiện gửi đánh giá và xem trước trực tiếp.
+                      </Text>
+                      <div style={{ marginTop: 8 }}>
+                        <Link to={buildRoute("/settings")}>Mở cấu hình →</Link>
+                      </div>
                     </div>
-                    <Link to={buildRoute("/reviews")}>Mở quản lý đánh giá →</Link>
-                  </div>
-                </Flex>
+                  </Flex>
+                </div>
+
+                <div
+                  style={{
+                    padding: 16,
+                    borderRadius: 10,
+                    border: "1px solid #e5eaf2",
+                    background: "#ffffff",
+                  }}
+                >
+                  <Flex align="flex-start" gap={12}>
+                    <Tag color="blue" style={{ margin: 0, fontWeight: 700 }}>3</Tag>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Text strong style={{ fontSize: 14, display: "block" }}>
+                        Tạo hoặc nhập đánh giá đầu tiên & kiểm tra gói dịch vụ
+                      </Text>
+                      <Text type="secondary" style={{ fontSize: 13, display: "block", marginTop: 4 }}>
+                        Nhập hàng loạt từ tệp CSV/JSON để chuyển dữ liệu cũ (tối đa 2.000 dòng/lần), hoặc tạo đánh giá mẫu để kiểm tra hiển thị.
+                      </Text>
+                      <Space wrap size={16} style={{ marginTop: 8 }}>
+                        <Link to={buildRoute("/reviews")}>Mở quản lý đánh giá →</Link>
+                        <Link to={buildRoute("/billing")}>
+                          <CreditCardOutlined style={{ marginRight: 4 }} />
+                          Xem gói dịch vụ & thanh toán →
+                        </Link>
+                      </Space>
+                    </div>
+                  </Flex>
+                </div>
               </Flex>
             </Flex>
           </Card>
@@ -708,7 +872,7 @@ const DashboardPage = () => {
                     </Col>
                     <Col span={12}>
                       <Flex vertical gap={6}>
-                        <BarChartOutlined style={{ color: "#7c3aed", fontSize: 20 }} />
+                        <BarChartOutlined style={{ color: "#0284c7", fontSize: 20 }} />
                         <Text strong>{formatPercent(fiveStarPercent)}</Text>
                         <Text type="secondary" style={{ fontSize: 12 }}>Tỉ lệ 5 sao</Text>
                       </Flex>

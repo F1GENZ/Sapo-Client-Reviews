@@ -67,7 +67,7 @@ const CodeBlock = ({ code }) => {
           border: "1px solid rgba(255,255,255,0.12)",
         }}
       >
-        Copy
+        Sao chép
       </Button>
     </div>
   );
@@ -140,20 +140,29 @@ const DevGuidePage = () => {
     <AdminLayout>
       <div className="f1g-dev-page">
         <Breadcrumb
-          items={[{ title: <Link to="/"><HomeOutlined /></Link> }, { title: "Hướng dẫn kỹ thuật" }]}
+          items={[
+            { title: <Link to="/"><HomeOutlined /></Link> },
+            { title: <Link to="/guide">Hướng dẫn & Hỗ trợ</Link> },
+            { title: "Gắn mã vào theme" },
+          ]}
           style={{ marginBottom: 16 }}
         />
 
         <Flex align="flex-start" justify="space-between" gap={16} wrap="wrap" style={{ marginBottom: 16 }}>
           <div style={{ minWidth: 0 }}>
-            <Title level={4} style={{ margin: 0 }}>Hướng dẫn kỹ thuật</Title>
+            <Title level={4} style={{ margin: 0 }}>Hướng dẫn gắn mã vào theme</Title>
             <Text type="secondary" style={{ fontSize: 13 }}>
-              Dán hai khối vào theme: một cho trang sản phẩm, một cho thẻ sản phẩm. Mỗi khối dán một lần.
+              Bộ tải Script Tag đã tự động gắn khi cài đặt. Chỉ cần dán 2 thẻ ngắn vào theme: một cho trang sản phẩm, một cho thẻ sản phẩm.
             </Text>
           </div>
-          <Link to="/guide">
-            <Tag color="blue" style={{ padding: "4px 10px", margin: 0 }}>Hướng dẫn vận hành</Tag>
-          </Link>
+          <Flex gap={8} wrap="wrap">
+            <Button href="/huong-dan/#video" target="_blank" rel="noopener noreferrer">
+              Xem video hướng dẫn
+            </Button>
+            <Link to="/guide">
+              <Button>Quay lại Hướng dẫn</Button>
+            </Link>
+          </Flex>
         </Flex>
 
         <StepCard

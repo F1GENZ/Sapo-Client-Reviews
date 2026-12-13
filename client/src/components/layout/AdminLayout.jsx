@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ConfigProvider, Layout, Menu, Typography, Button } from "antd";
@@ -9,28 +9,26 @@ import {
   QuestionCircleOutlined,
   SettingOutlined,
   BookOutlined,
-  CodeOutlined,
-  CustomerServiceOutlined,
+  CreditCardOutlined,
   ShopOutlined,
-  HeartOutlined,
-  CalendarOutlined,
-  ClockCircleOutlined,
   MenuOutlined,
   CloseOutlined,
+  ExportOutlined,
+  ReadOutlined,
 } from "@ant-design/icons";
 import { fetchAppSession } from "../../common/ApiService";
 import { getStoreDomain } from "../../common/AuthStorage";
 import { INTEGRATIONS_HIDDEN } from "../../common/featureFlags";
 import { APP_ANTD_THEME } from "../../common/antdTheme";
-import { BUILD_INFO } from "../../common/BuildInfo";
 import { shopQueryKeys } from "../../common/queryKeys";
 import { ToastProvider } from "../../common/toast";
 import { useStoreNavigate } from "../../hooks/useStoreRoute";
+import Link from "../StoreLink";
 
 const { Sider, Content } = Layout;
 const { Text } = Typography;
 
-const SIDER_WIDTH = 260;
+const SIDER_WIDTH = 252;
 const MOBILE_BP = 768;
 const SIDEBAR_BG = "#001529";
 const SIDEBAR_BORDER = "rgba(255, 255, 255, 0.10)";
@@ -41,12 +39,80 @@ const menuItems = [
   { key: "/reviews", icon: <StarOutlined />, label: "Đánh giá" },
   { key: "/qna", icon: <QuestionCircleOutlined />, label: "Hỏi đáp" },
   { key: "/settings", icon: <SettingOutlined />, label: "Cấu hình" },
-  { key: "/guide", icon: <BookOutlined />, label: "Hướng dẫn" },
+  { key: "/billing", icon: <CreditCardOutlined />, label: "Gói dịch vụ" },
+  { key: "/guide", icon: <BookOutlined />, label: "Hướng dẫn & Hỗ trợ" },
   { key: "/integrations", icon: <ApiOutlined />, label: "Tích hợp" },
-  { key: "/contact", icon: <CustomerServiceOutlined />, label: "Liên hệ" },
-  { key: "/dev", icon: <CodeOutlined />, label: "Hướng dẫn kỹ thuật" },
-  { key: "/health", icon: <HeartOutlined />, label: "Vận hành" },
 ].filter((item) => !INTEGRATIONS_HIDDEN || item.key !== "/integrations");
+
+const BrandMark = ({ size = 24 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 64 64"
+    fill="none"
+    aria-hidden="true"
+    style={{ flexShrink: 0, display: "block" }}
+  >
+    <rect width="64" height="64" rx="16" fill="#0f172a" />
+    <rect x="4" y="4" width="56" height="56" rx="13" fill="#1d4ed8" />
+    <path
+      d="M32 14.5L36.7 24.4L47.6 25.8L39.6 33.4L41.6 44.2L32 38.9L22.4 44.2L24.4 33.4L16.4 25.8L27.3 24.4L32 14.5Z"
+      fill="#fbbf24"
+    />
+    <circle cx="48" cy="17" r="4" fill="#93c5fd" />
+  </svg>
+);
+
+const formatPriceVnd = (value) => {
+  const numeric = Number(value || 119000);
+  return `${numeric.toLocaleString("vi-VN")}đ/tháng`;
+};
+
+const resolvePlanMeta = (shopInfo) => {
+  const priceText = formatPriceVnd(shopInfo?.planPriceVnd);
+  const billingStatus =
+    shopInfo?.billingStatus ||
+    (shopInfo?.featuresUnlocked === false
+      ? "inactive"
+      : shopInfo?.rawPlan === "paid"
+        ? "active"
+        : "shadow_active");
+
+  if (billingStatus === "active") {
+    return {
+      status: "active",
+      badgeText: "Gói Pro · Đang hoạt động",
+      shortText: "Gói Pro",
+      bg: "#ecfdf5",
+      border: "#a7f3d0",
+      color: "#047857",
+      siderBg: "rgba(16, 185, 129, 0.16)",
+      siderColor: "#6ee7b7",
+    };
+  }
+  if (billingStatus === "inactive") {
+    return {
+      status: "inactive",
+      badgeText: "Chưa kích hoạt · Thanh toán ngay",
+      shortText: "Cần kích hoạt",
+      bg: "#fffbeb",
+      border: "#fde68a",
+      color: "#b45309",
+      siderBg: "rgba(245, 158, 11, 0.18)",
+      siderColor: "#fcd34d",
+    };
+  }
+  return {
+    status: "shadow_active",
+    badgeText: `Gói Pro · ${priceText}`,
+    shortText: `Pro · ${priceText}`,
+    bg: "#eff6ff",
+    border: "#bfdbfe",
+    color: "#1d4ed8",
+    siderBg: "rgba(59, 130, 246, 0.18)",
+    siderColor: "#93c5fd",
+  };
+};
 
 const AdminLayoutContent = ({ children }) => {
   const location = useLocation();
@@ -82,10 +148,36 @@ const AdminLayoutContent = ({ children }) => {
     enabled: !!storeDomain,
   });
 
-  const selectedKey =
-    menuItems.filter((item) => item.key !== "/").find((item) =>
-      location.pathname.startsWith(item.key),
-    )?.key || (location.pathname === "/" ? "/" : "/");
+  const storeCtx = useMemo(() => {
+    const domain = shopInfo?.storeDomain || storeDomain || "";
+    const primaryDomain = shopInfo?.primaryDomain || shopInfo?.shopDomain || domain;
+    const shopName = shopInfo?.shopName || primaryDomain || domain || "Cửa hàng Sapo";
+    const storefrontUrl = shopInfo?.storefrontUrl || (primaryDomain ? `https://${primaryDomain}` : "");
+    const sapoAdminUrl = shopInfo?.sapoAdminUrl || (domain ? `https://${domain}/admin` : "");
+    const showSecondaryDomain = Boolean(
+      primaryDomain && shopName && shopName.toLowerCase() !== primaryDomain.toLowerCase(),
+    );
+    return {
+      domain,
+      primaryDomain,
+      shopName,
+      storefrontUrl,
+      sapoAdminUrl,
+      showSecondaryDomain,
+      plan: resolvePlanMeta(shopInfo),
+    };
+  }, [shopInfo, storeDomain]);
+
+  const selectedKey = useMemo(() => {
+    const path = location.pathname || "/";
+    if (path.startsWith("/dev") || path.startsWith("/contact")) return "/guide";
+    if (path.startsWith("/health") || path.startsWith("/ops")) return "/settings";
+    return (
+      menuItems
+        .filter((item) => item.key !== "/")
+        .find((item) => path.startsWith(item.key))?.key || "/"
+    );
+  }, [location.pathname]);
 
   return (
     <Layout className="f1g-admin-layout" style={{ minHeight: "100vh", background: "#f5f7fb" }}>
@@ -110,26 +202,44 @@ const AdminLayoutContent = ({ children }) => {
             left: 0,
             right: 0,
             height: 48,
-            zIndex: 8,
+            zIndex: 11,
             background: SIDEBAR_BG,
             borderBottom: `1px solid ${SIDEBAR_BORDER}`,
             display: "flex",
             alignItems: "center",
+            justifyContent: "space-between",
             padding: "0 12px",
             gap: 10,
           }}
         >
-          <Button
-            type="text"
-            icon={mobileOpen ? <CloseOutlined /> : <MenuOutlined />}
-            onClick={() => setMobileOpen((value) => !value)}
-            aria-label="Toggle menu"
-            style={{ color: "#fff" }}
-          />
-          <StarOutlined style={{ fontSize: 16, color: "#60a5fa" }} />
-          <Text strong style={{ fontSize: 14, color: "#fff" }}>
-            F1GENZ Review
-          </Text>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <Button
+              type="text"
+              icon={mobileOpen ? <CloseOutlined /> : <MenuOutlined />}
+              onClick={() => setMobileOpen((value) => !value)}
+              aria-label="Mở menu điều hướng"
+              style={{ color: "#fff", flexShrink: 0 }}
+            />
+            <BrandMark size={22} />
+            <Text strong style={{ fontSize: 14, color: "#fff", whiteSpace: "nowrap" }}>
+              F1GENZ Review
+            </Text>
+          </div>
+          {storeCtx.primaryDomain ? (
+            <Text
+              style={{
+                fontSize: 12,
+                color: "rgba(255, 255, 255, 0.82)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                maxWidth: "46%",
+              }}
+              title={storeCtx.primaryDomain}
+            >
+              {storeCtx.shopName}
+            </Text>
+          ) : null}
         </div>
       )}
 
@@ -140,7 +250,6 @@ const AdminLayoutContent = ({ children }) => {
         style={{
           borderRight: `1px solid ${SIDEBAR_BORDER}`,
           background: SIDEBAR_BG,
-          overflow: "auto",
           position: "fixed",
           left: isMobile ? (mobileOpen ? 0 : -SIDER_WIDTH) : 0,
           top: isMobile ? 48 : 0,
@@ -148,129 +257,121 @@ const AdminLayoutContent = ({ children }) => {
           zIndex: 10,
           transition: "left 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
           boxShadow:
-            isMobile && mobileOpen ? "4px 0 16px rgba(0,0,0,0.1)" : "none",
+            isMobile && mobileOpen ? "4px 0 16px rgba(0,0,0,0.18)" : "none",
         }}
       >
         {!isMobile && (
           <div
             style={{
-              padding: "12px",
+              padding: "14px 16px",
               borderBottom: `1px solid ${SIDEBAR_BORDER}`,
               display: "flex",
               alignItems: "center",
-              gap: 8,
+              justifyContent: "space-between",
+              gap: 10,
               cursor: "pointer",
               background: SIDEBAR_BG,
+              flexShrink: 0,
             }}
             onClick={() => navigate("/")}
             role="button"
             tabIndex={0}
             aria-label="Trang chủ F1GENZ Review"
-            onKeyDown={(event) => event.key === "Enter" && navigate("/")}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                navigate("/");
+              }
+            }}
           >
-            <StarOutlined
-              style={{ fontSize: 20, color: "#60a5fa" }}
-            />
-            <Text strong style={{ fontSize: 15, color: "#fff" }}>
-              F1GENZ Review
-            </Text>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              <BrandMark size={26} />
+              <div style={{ minWidth: 0 }}>
+                <Text strong style={{ fontSize: 15, color: "#fff", display: "block", lineHeight: 1.2 }}>
+                  F1GENZ Review
+                </Text>
+                <Text style={{ fontSize: 12, color: "rgba(255, 255, 255, 0.64)", display: "block", lineHeight: 1.25 }}>
+                  Ứng dụng Sapo
+                </Text>
+              </div>
+            </div>
           </div>
         )}
 
-        <Menu
-          theme="dark"
-          className="f1g-admin-menu"
-          mode="inline"
-          selectedKeys={[selectedKey]}
-          items={menuItems}
-          onClick={({ key }) => navigate(key)}
-          style={{ borderRight: 0, marginTop: 6, background: SIDEBAR_BG }}
-        />
+        <div className="f1g-admin-sider__scroll">
+          <Menu
+            theme="dark"
+            className="f1g-admin-menu"
+            mode="inline"
+            selectedKeys={[selectedKey]}
+            items={menuItems}
+            onClick={({ key }) => navigate(key)}
+            style={{ borderRight: 0, background: SIDEBAR_BG }}
+          />
+        </div>
 
-        <div
-          style={{
-            position: "absolute",
-            bottom: 0,
-            left: 0,
-            right: 0,
-            padding: "12px",
-            borderTop: `1px solid ${SIDEBAR_BORDER}`,
-            background: SIDEBAR_BG,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              marginBottom: 0,
-            }}
-          >
+        <div className="f1g-admin-sider__footer">
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <div
               style={{
-                width: 32,
-                height: 32,
+                width: 34,
+                height: 34,
                 borderRadius: 8,
-                background: "linear-gradient(135deg, #1677ff, #0958d9)",
+                background: "linear-gradient(135deg, #2563eb, #1d4ed8)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 flexShrink: 0,
               }}
             >
-              <ShopOutlined style={{ color: "#fff", fontSize: 14 }} />
+              <ShopOutlined style={{ color: "#fff", fontSize: 15 }} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              {shopInfo?.storeDomain ? (
-                <a
-                  href={`https://${shopInfo.storeDomain}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+              <Text
+                strong
+                style={{
+                  fontSize: 13,
+                  color: "#fff",
+                  display: "block",
+                  lineHeight: 1.3,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+                title={storeCtx.shopName}
+              >
+                {storeCtx.shopName}
+              </Text>
+              {storeCtx.primaryDomain ? (
+                <Text
                   style={{
                     fontSize: 12,
-                    fontWeight: 600,
-                    color: "#fff",
+                    color: "rgba(255, 255, 255, 0.72)",
                     display: "block",
                     lineHeight: 1.3,
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
                   }}
-                  title={shopInfo.storeDomain}
+                  title={storeCtx.primaryDomain}
                 >
-                  {shopInfo.storeDomain}
-                </a>
-              ) : (
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: "#fff",
-                    display: "block",
-                    lineHeight: 1.3,
-                  }}
-                >
-                  {storeDomain || "Shop"}
+                  {storeCtx.primaryDomain}
                 </Text>
-              )}
+              ) : null}
             </div>
           </div>
 
-          <div
+          <Link
+            to="/billing"
+            className="f1g-sider-plan-link"
             style={{
-              marginTop: 10,
-              paddingTop: 10,
-              borderTop: `1px dashed ${SIDEBAR_BORDER}`,
+              background: storeCtx.plan.siderBg,
+              color: storeCtx.plan.siderColor,
             }}
           >
-            <Text
-              type="secondary"
-              style={{ display: "block", fontSize: 12, lineHeight: 1.5, color: "rgba(255, 255, 255, 0.75)" }}
-              title={BUILD_INFO.buildTimeRaw || undefined}
-            >
-              Build lúc {BUILD_INFO.buildTime}
-            </Text>
-          </div>
+            <CreditCardOutlined />
+            <span>{storeCtx.plan.shortText}</span>
+          </Link>
         </div>
       </Sider>
 
@@ -280,9 +381,93 @@ const AdminLayoutContent = ({ children }) => {
           paddingTop: isMobile ? 48 : 0,
           background: "#f5f7fb",
           transition: "margin-left 0.25s",
+          minWidth: 0,
         }}
       >
-        <Content style={{ padding: isMobile ? 14 : 24, minHeight: isMobile ? "calc(100svh - 48px)" : "100vh", minWidth: 0 }}>
+        <header className="f1g-topbar" aria-label="Thông tin cửa hàng Sapo">
+          <div className="f1g-topbar__inner" style={{ maxWidth: CONTENT_MAX_WIDTH }}>
+            <div className="f1g-topbar__store">
+              <span className="f1g-topbar__store-icon" aria-hidden="true">
+                <ShopOutlined />
+              </span>
+              <div className="f1g-topbar__store-meta">
+                <div className="f1g-topbar__store-row">
+                  <span className="f1g-topbar__store-name" title={storeCtx.shopName}>
+                    {storeCtx.shopName}
+                  </span>
+                  <span className="f1g-topbar__platform-chip">Sapo</span>
+                </div>
+                {storeCtx.showSecondaryDomain ? (
+                  <span className="f1g-topbar__store-domain" title={storeCtx.primaryDomain}>
+                    {storeCtx.primaryDomain}
+                  </span>
+                ) : storeCtx.domain ? (
+                  <span className="f1g-topbar__store-domain" title={storeCtx.domain}>
+                    {storeCtx.domain}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="f1g-topbar__actions">
+              <Link
+                to="/billing"
+                className="f1g-topbar__plan-pill"
+                style={{
+                  background: storeCtx.plan.bg,
+                  borderColor: storeCtx.plan.border,
+                  color: storeCtx.plan.color,
+                }}
+              >
+                <CreditCardOutlined />
+                <span>{storeCtx.plan.badgeText}</span>
+              </Link>
+
+              <a
+                href="/huong-dan/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="f1g-topbar__action-link"
+              >
+                <ReadOutlined />
+                <span>Hướng dẫn</span>
+              </a>
+
+              {storeCtx.storefrontUrl ? (
+                <a
+                  href={storeCtx.storefrontUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="f1g-topbar__action-link"
+                >
+                  <span>Xem website</span>
+                  <ExportOutlined />
+                </a>
+              ) : null}
+
+              {storeCtx.sapoAdminUrl ? (
+                <a
+                  href={storeCtx.sapoAdminUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="f1g-topbar__action-link f1g-topbar__action-link--primary"
+                >
+                  <ShopOutlined />
+                  <span>Về Sapo Admin</span>
+                  <ExportOutlined />
+                </a>
+              ) : null}
+            </div>
+          </div>
+        </header>
+
+        <Content
+          style={{
+            padding: isMobile ? 14 : 24,
+            minHeight: isMobile ? "calc(100svh - 104px)" : "calc(100vh - 56px)",
+            minWidth: 0,
+          }}
+        >
           <div
             className="f1g-admin-content-shell"
             style={{

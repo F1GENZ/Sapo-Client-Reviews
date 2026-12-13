@@ -16,6 +16,7 @@ const DashboardPage = lazy(() => import("./pages/dashboard/index"));
 const ReviewsPage = lazy(() => import("./pages/reviews/index"));
 const QnaPage = lazy(() => import("./pages/qna/index"));
 const SettingsPage = lazy(() => import("./pages/settings/index"));
+const BillingPage = lazy(() => import("./pages/billing/index"));
 const GuidePage = lazy(() => import("./pages/guide/index"));
 const DevGuidePage = lazy(() => import("./pages/dev/index"));
 const ContactPage = lazy(() => import("./pages/contact/index"));
@@ -106,6 +107,7 @@ function App() {
           <Route path="/reviews" element={<ReviewsPage />} />
           <Route path="/qna" element={<QnaPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/billing" element={<BillingPage />} />
           <Route path="/guide" element={<GuidePage />} />
           <Route path="/dev" element={<DevGuidePage />} />
           <Route path="/contact" element={<ContactPage />} />

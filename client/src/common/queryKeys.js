@@ -3,6 +3,7 @@ const scopedKey = (storeDomain, ...parts) => ["shop", storeDomain || "unknown", 
 export const shopQueryKeys = {
   dashboardOverview: (storeDomain) => scopedKey(storeDomain, "dashboard-overview"),
   shopInfo: (storeDomain) => scopedKey(storeDomain, "shop-info"),
+  scriptTag: (storeDomain) => scopedKey(storeDomain, "script-tag"),
   product: (storeDomain, productId) => scopedKey(storeDomain, "product", productId || "none"),
   products: (storeDomain, params = {}) => scopedKey(storeDomain, "products", params),
   reviews: (storeDomain, productId) => scopedKey(storeDomain, "reviews", productId || "all"),

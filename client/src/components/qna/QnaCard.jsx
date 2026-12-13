@@ -145,7 +145,7 @@ const QnaCard = ({ question, onAnswer, onStatusChange, onDelete, onEdit, product
         </Flex>
         <Flex vertical gap={10}>
           <div>
-            <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 4 }}>Người hỏi</Text>
+            <Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>Người hỏi</Text>
             <Input
               value={editData.author}
               onChange={(e) => setEditData((d) => ({ ...d, author: e.target.value }))}
@@ -154,7 +154,7 @@ const QnaCard = ({ question, onAnswer, onStatusChange, onDelete, onEdit, product
             />
           </div>
           <div>
-            <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 4 }}>Câu hỏi</Text>
+            <Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>Câu hỏi</Text>
             <TextArea
               value={editData.question}
               onChange={(e) => setEditData((d) => ({ ...d, question: e.target.value }))}
@@ -164,7 +164,7 @@ const QnaCard = ({ question, onAnswer, onStatusChange, onDelete, onEdit, product
             />
           </div>
           <div>
-            <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 4 }}>Câu trả lời</Text>
+            <Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>Câu trả lời</Text>
             <TextArea
               value={editData.answer}
               onChange={(e) => setEditData((d) => ({ ...d, answer: e.target.value }))}
@@ -191,12 +191,12 @@ const QnaCard = ({ question, onAnswer, onStatusChange, onDelete, onEdit, product
         <Flex vertical gap={4} style={{ flex: "1 1 180px", minWidth: 0 }}>
           <Flex align="center" gap={8} wrap style={{ minWidth: 0 }}>
             <Text strong style={{ fontSize: 13, maxWidth: "100%", overflowWrap: "anywhere" }}>{question.author}</Text>
-            <Tag color={status.color} style={{ fontSize: 11 }}>{status.label}</Tag>
+            <Tag color={status.color} style={{ fontSize: 12 }}>{status.label}</Tag>
             {question.email && (
-              <Text type="secondary" style={{ fontSize: 11, minWidth: 0, overflowWrap: "anywhere" }}>{question.email}</Text>
+              <Text type="secondary" style={{ fontSize: 12, minWidth: 0, overflowWrap: "anywhere" }}>{question.email}</Text>
             )}
           </Flex>
-          <Text type="secondary" style={{ fontSize: 11 }}>{dateStr}</Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>{dateStr}</Text>
           {productLabel ? (
             <a
               href={productUrl || undefined}
@@ -291,7 +291,7 @@ const QnaCard = ({ question, onAnswer, onStatusChange, onDelete, onEdit, product
       </Flex>
 
       <Paragraph style={{ marginTop: 8, marginBottom: 0, fontSize: 13, fontWeight: 500, overflowWrap: "anywhere" }}>
-        <QuestionCircleOutlined style={{ color: "#722ed1", marginRight: 6 }} />
+        <QuestionCircleOutlined style={{ color: "#1d4ed8", marginRight: 6 }} />
         {question.question}
       </Paragraph>
 
@@ -305,11 +305,11 @@ const QnaCard = ({ question, onAnswer, onStatusChange, onDelete, onEdit, product
             borderRadius: "0 6px 6px 0",
           }}
         >
-          <Text style={{ fontSize: 11, fontWeight: 700, color: "#52c41a", textTransform: "uppercase" }}>
+          <Text style={{ fontSize: 12, fontWeight: 700, color: "#15803d", textTransform: "uppercase" }}>
             {question.answered_by || "Shop"} trả lời
           </Text>
           {question.answered_at && (
-            <Text type="secondary" style={{ fontSize: 10, marginLeft: 8 }}>
+            <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
               {new Date(question.answered_at).toLocaleDateString("vi-VN")}
             </Text>
           )}

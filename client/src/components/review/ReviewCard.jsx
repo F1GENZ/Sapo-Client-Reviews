@@ -39,6 +39,7 @@ import { useMediaUpload } from "../../hooks/useMediaUpload";
 import { getErrorMessage } from "../../common/getErrorMessage";
 import { toast } from "../../common/toast";
 import { normalizeVideoLink } from "../../common/mediaUrl";
+import UpgradePromptModal, { isPlanUpgradeError } from "../UpgradePromptModal";
 
 const { Text, Paragraph } = Typography;
 
@@ -112,6 +113,7 @@ const ReviewCard = ({
   const [replyText, setReplyText] = useState(review.reply || "");
   const [replySubmitting, setReplySubmitting] = useState(false);
   const [aiSuggesting, setAiSuggesting] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
   const [pinPending, setPinPending] = useState(false);
   const [editVideoUrl, setEditVideoUrl] = useState("");
@@ -272,7 +274,11 @@ const ReviewCard = ({
         toast.success("Đã tạo gợi ý, bạn có thể sửa trước khi gửi");
       }
     } catch (error) {
-      toast.error(getErrorMessage(error, "Chưa tạo được gợi ý AI"));
+      if (isPlanUpgradeError(error)) {
+        setUpgradeOpen(true);
+      } else {
+        toast.error(getErrorMessage(error, "Chưa tạo được gợi ý AI"));
+      }
     } finally {
       setAiSuggesting(false);
     }
@@ -301,9 +307,9 @@ const ReviewCard = ({
       await onReply(review.id, { reply: "" }, review);
       setReplying(false);
       setReplyText("");
-      toast.success("Đã xoá phản hồi");
+      toast.success("Đã xóa phản hồi");
     } catch (error) {
-      toast.error(getErrorMessage(error, "Xoá phản hồi thất bại"));
+      toast.error(getErrorMessage(error, "Xóa phản hồi thất bại"));
     } finally {
       setReplySubmitting(false);
     }
@@ -414,15 +420,15 @@ const ReviewCard = ({
               <Text strong style={{ fontSize: 13, lineHeight: 1.4 }}>{review.author}</Text>
               <StarRating value={review.rating} size={12} />
               {review.pinned ? (
-                <Tag color="gold" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                <Tag color="gold" style={{ marginInlineEnd: 0, fontSize: 12 }}>
                   Đã ghim
                 </Tag>
               ) : null}
             </Flex>
             <Flex align="center" gap={8} wrap="wrap">
-              <Text type="secondary" style={{ fontSize: 11 }}>{dateStr}</Text>
-              {review.email ? <Text type="secondary" style={{ fontSize: 11 }}>• {review.email}</Text> : null}
-              {review.phone ? <Text type="secondary" style={{ fontSize: 11 }}>• {review.phone}</Text> : null}
+              <Text type="secondary" style={{ fontSize: 12 }}>{dateStr}</Text>
+              {review.email ? <Text type="secondary" style={{ fontSize: 12 }}>• {review.email}</Text> : null}
+              {review.phone ? <Text type="secondary" style={{ fontSize: 12 }}>• {review.phone}</Text> : null}
             </Flex>
             {productLabel ? (
               <a
@@ -605,7 +611,7 @@ const ReviewCard = ({
             }}
           >
             <Text style={{
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: 700,
               color: "#1677ff",
               textTransform: "uppercase",
@@ -614,7 +620,7 @@ const ReviewCard = ({
               Phản hồi từ Shop
             </Text>
             {review.replied_at ? (
-              <Text type="secondary" style={{ fontSize: 10, marginLeft: 8 }}>
+              <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
                 {new Date(review.replied_at).toLocaleDateString("vi-VN")}
               </Text>
             ) : null}
@@ -628,15 +634,15 @@ const ReviewCard = ({
                     setReplying(true);
                     setReplyText(review.reply);
                   }}
-                  style={{ padding: 0, fontSize: 11 }}
+                  style={{ padding: 0, fontSize: 12 }}
                   disabled={isBusy}
                 >
                   Chỉnh sửa
                 </Button>
                 <Popconfirm
-                  title="Xoá phản hồi này?"
+                  title="Xóa phản hồi này?"
                   onConfirm={handleDeleteReply}
-                  okText="Xoá"
+                  okText="Xóa"
                   cancelText="Hủy"
                   okButtonProps={{ loading: replySubmitting, danger: true }}
                 >
@@ -644,10 +650,10 @@ const ReviewCard = ({
                     type="link"
                     danger
                     size="small"
-                    style={{ padding: 0, fontSize: 11 }}
+                    style={{ padding: 0, fontSize: 12 }}
                     disabled={isBusy}
                   >
-                    Xoá phản hồi
+                    Xóa phản hồi
                   </Button>
                 </Popconfirm>
               </Flex>
@@ -861,7 +867,7 @@ const ReviewCard = ({
             <Row gutter={10}>
               <Col span={8}>
                 <Flex vertical gap={4}>
-                  <Text type="secondary" style={{ fontSize: 11 }}>Tên *</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>Tên *</Text>
                   <Input
                     value={edit.author}
                     onChange={(event) => dispatchEdit({ type: "SET", field: "author", value: event.target.value })}
@@ -872,7 +878,7 @@ const ReviewCard = ({
               </Col>
               <Col span={8}>
                 <Flex vertical gap={4}>
-                  <Text type="secondary" style={{ fontSize: 11 }}>Email</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>Email</Text>
                   <Input
                     value={edit.email}
                     onChange={(event) => dispatchEdit({ type: "SET", field: "email", value: event.target.value })}
@@ -884,7 +890,7 @@ const ReviewCard = ({
               </Col>
               <Col span={8}>
                 <Flex vertical gap={4}>
-                  <Text type="secondary" style={{ fontSize: 11 }}>Số điện thoại</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>Số điện thoại</Text>
                   <Input
                     value={edit.phone}
                     onChange={(event) => dispatchEdit({ type: "SET", field: "phone", value: event.target.value })}
@@ -896,7 +902,7 @@ const ReviewCard = ({
             </Row>
 
             <Flex vertical gap={4}>
-              <Text type="secondary" style={{ fontSize: 11 }}>Tiêu đề</Text>
+              <Text type="secondary" style={{ fontSize: 12 }}>Tiêu đề</Text>
               <Input
                 value={edit.title}
                 onChange={(event) => dispatchEdit({ type: "SET", field: "title", value: event.target.value })}
@@ -906,7 +912,7 @@ const ReviewCard = ({
             </Flex>
 
             <Flex vertical gap={4}>
-              <Text type="secondary" style={{ fontSize: 11 }}>Nội dung</Text>
+              <Text type="secondary" style={{ fontSize: 12 }}>Nội dung</Text>
               <Input.TextArea
                 value={edit.content}
                 onChange={(event) => dispatchEdit({ type: "SET", field: "content", value: event.target.value })}
@@ -916,14 +922,14 @@ const ReviewCard = ({
                 maxLength={2000}
               />
               <Flex justify="flex-end">
-                <Text type="secondary" style={{ fontSize: 11 }}>
+                <Text type="secondary" style={{ fontSize: 12 }}>
                   {edit.content?.length || 0} / 2000
                 </Text>
               </Flex>
             </Flex>
 
             <Flex vertical gap={8}>
-              <Text type="secondary" style={{ fontSize: 11 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
                 Media (
                 {edit.media?.length || 0}
                 /
@@ -1048,7 +1054,7 @@ const ReviewCard = ({
             <Row gutter={10}>
               <Col span={12}>
                 <Flex vertical gap={4}>
-                  <Text type="secondary" style={{ fontSize: 11 }}>Trạng thái</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>Trạng thái</Text>
                   <Select
                     value={edit.status}
                     onChange={(value) => dispatchEdit({ type: "SET", field: "status", value })}
@@ -1064,7 +1070,7 @@ const ReviewCard = ({
               </Col>
               <Col span={12}>
                 <Flex vertical gap={4}>
-                  <Text type="secondary" style={{ fontSize: 11 }}>Ngày đánh giá</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>Ngày đánh giá</Text>
                   <DatePicker
                     value={edit.date}
                     onChange={(value) => dispatchEdit({ type: "SET", field: "date", value })}
@@ -1100,6 +1106,12 @@ const ReviewCard = ({
           </Flex>
         </Modal>
       ) : null}
+
+      <UpgradePromptModal
+        open={upgradeOpen}
+        onClose={() => setUpgradeOpen(false)}
+        featureName="Gợi ý phản hồi bằng AI"
+      />
     </>
   );
 };

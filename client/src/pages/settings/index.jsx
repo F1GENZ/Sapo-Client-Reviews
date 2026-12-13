@@ -6,6 +6,7 @@ import {
   Tag, Button, Spin, Segmented, Tabs, Select, Breadcrumb, Modal,
 } from "antd";
 import {
+  fetchProducts,
   fetchSpamConfig,
   fetchWidgetConfig,
   saveSpamConfig,
@@ -18,18 +19,21 @@ import { getStoreDomain } from "../../common/AuthStorage";
 import { getErrorMessage } from "../../common/getErrorMessage";
 import { shopQueryKeys } from "../../common/queryKeys";
 import { toast } from "../../common/toast";
+import ProductSearch from "../../components/ProductSearch";
+import UpgradePromptModal, { isPlanUpgradeError } from "../../components/UpgradePromptModal";
 import {
   BgColorsOutlined, FormOutlined, FileTextOutlined,
   QuestionCircleOutlined, UnorderedListOutlined,
-  AppstoreOutlined, SafetyOutlined, HomeOutlined, MailOutlined,
+  AppstoreOutlined, SafetyOutlined, HomeOutlined, MailOutlined, ToolOutlined,
 } from "@ant-design/icons";
 import Link from "../../components/StoreLink";
 
 const { Title, Text } = Typography;
 
-const SettingsSwitch = ({ label, ...props }) => (
-  <Switch aria-label={label} size="small" {...props} />
-);
+const makeDemoThumb = (bg, label, width = 80, height = 80) =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="8" fill="${bg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="18" font-weight="700">${label}</text></svg>`,
+  )}`;
 
 const SwitchRow = ({ label, checked, onChange, hint }) => (
   <div className="f1g-switch-field">
@@ -146,16 +150,6 @@ const WIDGET_TAB_FIELDS = {
   appearance: ["starIconUrl", "starColor", "starBgColor", "accentColor", "textColor", "mutedColor", "bgColor", "bgAltColor", "borderColor", "radius", "replyBgColor", "replyBorderColor"],
 };
 
-const TAB_SAVE_LABELS = {
-  display: "Lưu hiển thị",
-  form: "Lưu form gửi",
-  trust: "Lưu tin cậy",
-  qna: "Lưu hỏi đáp",
-  moderation: "Lưu duyệt & Spam",
-  appearance: "Lưu giao diện",
-  email: "Lưu email",
-};
-
 const defaultReviewRequestSettings = {
   enabled: false,
   backend: "smtp",
@@ -226,7 +220,7 @@ const BASE_REVIEWS = [
     content: "Sản phẩm rất tốt, đúng như mô tả. Giao hàng nhanh, đóng gói cẩn thận. Sẽ ủng hộ shop dài dài!",
     author: "Nguyễn Văn An",
     created_at: Date.now() - 86400000 * 2, verified: true,
-    images: ["https://placehold.co/80x80/f59e0b/fff?text=1", "https://placehold.co/80x80/10b981/fff?text=2"],
+    images: [makeDemoThumb("#d97706", "1"), makeDemoThumb("#059669", "2")],
   },
   {
     id: "2", rating: 4, title: "Hài lòng",
@@ -239,7 +233,7 @@ const BASE_REVIEWS = [
     content: "Mua lần 2 rồi, lần nào cũng ok. Shop tư vấn nhiệt tình lắm ạ. Sẽ giới thiệu bạn bè đến mua.",
     author: "Lê Minh Châu",
     created_at: Date.now() - 86400000 * 8, verified: false,
-    video: "https://placehold.co/160x80/6366f1/fff?text=Video",
+    video: makeDemoThumb("#1d4ed8", "Video", 160, 80),
     reply: { content: "Cảm ơn bạn đã ủng hộ shop ạ! Chúc bạn sử dụng vui vẻ nhé" },
   },
 ];
@@ -261,7 +255,7 @@ const DEMO_QNA = [
   { id: "q3", question: "Mình mua số lượng lớn có giảm giá không shop?", author: "Hoàng Anh Tuấn", created_at: Date.now() - 86400000 * 7 },
 ];
 
-const AVATAR_COLORS = ["#f59e0b", "#10b981", "#6366f1", "#ec4899", "#8b5cf6", "#14b8a6", "#f43f5e", "#0ea5e9"];
+const AVATAR_COLORS = ["#d97706", "#059669", "#2563eb", "#0284c7", "#0f766e", "#0d9488", "#e11d48", "#0369a1"];
 const getAvatarColor = (name) => AVATAR_COLORS[([...name].reduce((s, c) => s + c.charCodeAt(0), 0)) % AVATAR_COLORS.length];
 const getInitials = (name) => name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -765,7 +759,7 @@ const StorefrontPreview = ({ config, reviewCount: reviewCountProp, activeTab }) 
         }
         .f1g-preview .f1g-pill {
           display: inline-flex; align-items: center; gap: 3px;
-          padding: 0.25rem 0.6rem; font-size: 0.7rem; font-weight: 500;
+          padding: 0.25rem 0.6rem; font-size: 0.75rem; font-weight: 500;
           border: 1px solid var(--f1g-border); border-radius: 999px;
           background: var(--f1g-bg); color: var(--f1g-text-muted); cursor: pointer;
           transition: background-color 0.15s, border-color 0.15s, color 0.15s; font-family: inherit; white-space: nowrap;
@@ -793,14 +787,14 @@ const StorefrontPreview = ({ config, reviewCount: reviewCountProp, activeTab }) 
         .f1g-preview .f1g-card__name-row { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
         .f1g-preview .f1g-card__author { font-weight: 600; font-size: 0.875rem; color: var(--f1g-text); }
         .f1g-preview .f1g-card__verified {
-          font-size: 0.6875rem; font-weight: 600; color: var(--f1g-verified);
+          font-size: 0.75rem; font-weight: 600; color: var(--f1g-verified);
           display: inline-flex; align-items: center; gap: 3px;
         }
         .f1g-preview .f1g-card__date {
-          font-size: 0.6875rem; color: var(--f1g-text-muted); margin-left: auto; white-space: nowrap;
+          font-size: 0.75rem; color: var(--f1g-text-muted); margin-left: auto; white-space: nowrap;
         }
         .f1g-preview .f1g-card__contact {
-          font-size: 0.6875rem; color: var(--f1g-text-muted); margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap;
+          font-size: 0.75rem; color: var(--f1g-text-muted); margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap;
         }
         .f1g-preview .f1g-card__contact-item {
           display: inline-flex; align-items: center; gap: 3px;
@@ -837,7 +831,7 @@ const StorefrontPreview = ({ config, reviewCount: reviewCountProp, activeTab }) 
           border-radius: 0 var(--f1g-radius-sm) var(--f1g-radius-sm) 0;
         }
         .f1g-preview .f1g-card__reply-badge {
-          font-size: 0.625rem; font-weight: 700; color: var(--f1g-reply-border);
+          font-size: 0.75rem; font-weight: 700; color: var(--f1g-reply-border);
           text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.2rem;
         }
         .f1g-preview .f1g-card__reply-content { font-size: 0.8rem; line-height: 1.5; color: var(--f1g-text); }
@@ -898,7 +892,7 @@ const StorefrontPreview = ({ config, reviewCount: reviewCountProp, activeTab }) 
         .f1g-preview .f1g-perf-bar {
           display: flex; gap: 1rem; padding: 6px 12px; margin-bottom: 8px;
           background: #1a1a2e; border-radius: var(--f1g-radius-xs);
-          font-size: 0.65rem; font-family: 'Consolas', 'Monaco', monospace;
+          font-size: 0.75rem; font-family: 'Consolas', 'Monaco', monospace;
         }
         .f1g-preview .f1g-perf-bar span { color: #4ade80; }
         .f1g-preview .f1g-perf-bar .perf-label { color: #94a3b8; }
@@ -927,12 +921,12 @@ const StorefrontPreview = ({ config, reviewCount: reviewCountProp, activeTab }) 
         .f1g-preview .f1g-qna-card__top { display: flex; gap: 0.6rem; align-items: flex-start; }
         .f1g-preview .f1g-qna-card__avatar {
           width: 32px; height: 32px; border-radius: 50%; display: flex;
-          align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700;
+          align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700;
           color: #fff; flex-shrink: 0;
         }
         .f1g-preview .f1g-qna-card__meta { flex: 1; min-width: 0; }
         .f1g-preview .f1g-qna-card__author { font-weight: 600; font-size: 0.8rem; color: var(--f1g-text); }
-        .f1g-preview .f1g-qna-card__date { font-size: 0.625rem; color: var(--f1g-text-muted); margin-left: 6px; }
+        .f1g-preview .f1g-qna-card__date { font-size: 0.75rem; color: var(--f1g-text-muted); margin-left: 6px; }
         .f1g-preview .f1g-qna-card__question {
           font-size: 0.85rem; line-height: 1.5; margin-top: 0.3rem; color: var(--f1g-text); font-weight: 500;
         }
@@ -942,12 +936,12 @@ const StorefrontPreview = ({ config, reviewCount: reviewCountProp, activeTab }) 
           border-radius: 0 var(--f1g-radius-sm) var(--f1g-radius-sm) 0;
         }
         .f1g-preview .f1g-qna-card__answer-badge {
-          font-size: 0.625rem; font-weight: 700; color: var(--f1g-reply-border);
+          font-size: 0.75rem; font-weight: 700; color: var(--f1g-reply-border);
           text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.2rem;
         }
         .f1g-preview .f1g-qna-card__answer-text { font-size: 0.8rem; line-height: 1.5; color: var(--f1g-text); }
         .f1g-preview .f1g-qna-card__pending {
-          margin-top: 0.4rem; margin-left: 2.5rem; font-size: 0.7rem;
+          margin-top: 0.4rem; margin-left: 2.5rem; font-size: 0.75rem;
           color: var(--f1g-text-muted); font-style: italic;
         }
 
@@ -1037,7 +1031,7 @@ const StorefrontPreview = ({ config, reviewCount: reviewCountProp, activeTab }) 
         .f1g-preview .f1g-form-preview__hint {
           margin: -0.25rem 0 0.75rem;
           color: var(--f1g-text-muted);
-          font-size: 0.74rem;
+          font-size: 0.75rem;
           line-height: 1.45;
         }
         .f1g-preview .f1g-form-preview__media {
@@ -1401,12 +1395,38 @@ const SettingsPage = () => {
     enabled: !!storeDomain,
   });
   const [spamDraft, setSpamDraft] = useState(null);
-  const [hlProductId, setHlProductId] = useState("");
+  const [hlProductId, setHlProductId] = useState(null);
+  const [hlSearchQuery, setHlSearchQuery] = useState("");
   const [hlBusy, setHlBusy] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+
+  const { data: hlProductsData } = useQuery({
+    queryKey: shopQueryKeys.products(storeDomain, { limit: 50 }),
+    queryFn: () => fetchProducts({ limit: 50 }),
+    staleTime: 5 * 60 * 1000,
+    enabled: !!storeDomain,
+  });
+
+  const { data: hlSearchedProductsData } = useQuery({
+    queryKey: shopQueryKeys.products(storeDomain, { limit: 50, title: hlSearchQuery }),
+    queryFn: () => fetchProducts({ limit: 50, title: hlSearchQuery }),
+    staleTime: 60 * 1000,
+    enabled: !!storeDomain && hlSearchQuery.length >= 2,
+  });
+
+  const hlProducts = useMemo(() => {
+    const map = new Map();
+    [...(hlProductsData?.products || []), ...(hlSearchedProductsData?.products || [])].forEach((product) => {
+      if (product?.id && !map.has(String(product.id))) map.set(String(product.id), product);
+    });
+    return Array.from(map.values());
+  }, [hlProductsData, hlSearchedProductsData]);
+
   const runHighlights = async () => {
+    if (!hlProductId) return;
     setHlBusy(true);
     try {
-      const out = await generateAiHighlights({ productId: hlProductId, force: true });
+      const out = await generateAiHighlights({ productId: String(hlProductId), force: true });
       const messages = {
         generated: "Đã tạo tóm tắt",
         fresh: "Tóm tắt đã mới nhất",
@@ -1420,7 +1440,11 @@ const SettingsPage = () => {
       if (out?.status === "generated" || out?.status === "fresh") toast.success(text);
       else toast.error(text);
     } catch (error) {
-      toast.error(getErrorMessage(error, "Tạo tóm tắt thất bại"));
+      if (isPlanUpgradeError(error)) {
+        setUpgradeOpen(true);
+      } else {
+        toast.error(getErrorMessage(error, "Tạo tóm tắt thất bại"));
+      }
     } finally {
       setHlBusy(false);
     }
@@ -1709,19 +1733,18 @@ const SettingsPage = () => {
                 <Text strong style={{ fontSize: 13 }}>Popup bằng chứng xã hội</Text>
                 <Text type="secondary" style={{ fontSize: 12 }}>Popup nhỏ hiển thị review 4-5 sao gần đây để tăng niềm tin trên storefront.</Text>
               </Flex>
-              <Flex align="center" gap={10}>
-                <SettingsSwitch
-                  label="Bật popup bằng chứng xã hội"
-                  checked={formConfig.social_proof?.enabled ?? false}
-                  onChange={(v) => usp("enabled", v)}
-                />
-                <Text style={{ fontSize: 13 }}>Bật popup bằng chứng xã hội</Text>
-              </Flex>
+              <SwitchRow
+                label="Bật popup bằng chứng xã hội"
+                checked={formConfig.social_proof?.enabled ?? false}
+                onChange={(v) => usp("enabled", v)}
+              />
               {formConfig.social_proof?.enabled && (
                 <>
                   <div>
-                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Vị trí popup</Text>
+                    <label htmlFor="f1g-sp-position" className="f1g-field-label">Vị trí popup</label>
                     <Select
+                      id="f1g-sp-position"
+                      aria-label="Vị trí popup"
                       value={formConfig.social_proof?.position ?? "bottom-left"}
                       onChange={(v) => usp("position", v)}
                       size="small"
@@ -1736,8 +1759,10 @@ const SettingsPage = () => {
                   </div>
                   {SOCIAL_PROOF_NUMBER_FIELDS.map(({ key, label, min, max }) => (
                     <div key={key}>
-                      <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>{label}</Text>
+                      <label htmlFor={`f1g-sp-${key}`} className="f1g-field-label">{label}</label>
                       <InputNumber
+                        id={`f1g-sp-${key}`}
+                        aria-label={label}
                         min={min}
                         max={max}
                         precision={0}
@@ -1749,8 +1774,10 @@ const SettingsPage = () => {
                     </div>
                   ))}
                   <div>
-                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Chỉ hiện review từ số sao</Text>
+                    <label htmlFor="f1g-sp-min-rating" className="f1g-field-label">Chỉ hiện review từ số sao</label>
                     <Select
+                      id="f1g-sp-min-rating"
+                      aria-label="Chỉ hiện review từ số sao"
                       value={formConfig.social_proof?.min_rating ?? 4}
                       onChange={(v) => usp("min_rating", v)}
                       size="small"
@@ -1765,8 +1792,10 @@ const SettingsPage = () => {
                     />
                   </div>
                   <div>
-                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Nguồn ảnh thu nhỏ</Text>
+                    <label htmlFor="f1g-sp-image-source" className="f1g-field-label">Nguồn ảnh thu nhỏ</label>
                     <Select
+                      id="f1g-sp-image-source"
+                      aria-label="Nguồn ảnh thu nhỏ"
                       value={formConfig.social_proof?.image_source ?? "product"}
                       onChange={(v) => usp("image_source", v)}
                       size="small"
@@ -1778,10 +1807,12 @@ const SettingsPage = () => {
                     />
                   </div>
                   {SOCIAL_PROOF_SWITCH_FIELDS.map(({ key, label }) => (
-                    <Flex key={key} align="center" gap={10}>
-                      <SettingsSwitch label={label} checked={formConfig.social_proof?.[key] ?? DEFAULT_SOCIAL_PROOF[key]} onChange={(v) => usp(key, v)} />
-                      <Text style={{ fontSize: 13 }}>{label}</Text>
-                    </Flex>
+                    <SwitchRow
+                      key={key}
+                      label={label}
+                      checked={formConfig.social_proof?.[key] ?? DEFAULT_SOCIAL_PROOF[key]}
+                      onChange={(v) => usp(key, v)}
+                    />
                   ))}
                   {SOCIAL_PROOF_COLOR_FIELDS.map(({ key, label }) => (
                     <ColorField
@@ -1808,17 +1839,17 @@ const SettingsPage = () => {
                 onChange={(v) => u("aiHighlightsEnabled", v)}
               />
               <Flex gap={8} align="flex-end" wrap>
-                <div style={{ flex: "1 1 180px" }}>
-                  <label htmlFor="f1g-hl-product-id" className="f1g-field-label">Tạo ngay cho sản phẩm (ID)</label>
-                  <Input
-                    id="f1g-hl-product-id"
-                    size="small"
+                <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+                  <span className="f1g-field-label">Tạo ngay cho sản phẩm</span>
+                  <ProductSearch
+                    products={hlProducts}
                     value={hlProductId}
-                    onChange={(e) => setHlProductId(e.target.value.replace(/\D/g, "").slice(0, 20))}
-                    placeholder="VD: 12345678"
+                    onChange={(val) => setHlProductId(val)}
+                    onQueryChange={setHlSearchQuery}
+                    placeholder="Tìm và chọn sản phẩm…"
                   />
                 </div>
-                <Button size="small" loading={hlBusy} disabled={!hlProductId} onClick={runHighlights}>Tạo tóm tắt</Button>
+                <Button loading={hlBusy} disabled={!hlProductId} onClick={runHighlights}>Tạo tóm tắt</Button>
               </Flex>
             </Flex>
           </Flex>
@@ -2126,7 +2157,7 @@ const SettingsPage = () => {
       : [
           {
             key: "email",
-            label: tabLabel("email", "Email xin đánh giá"),
+            label: tabLabel("email", "Email"),
             icon: <MailOutlined />,
             children: (
               <>
@@ -2134,13 +2165,16 @@ const SettingsPage = () => {
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     Tự động gửi email xin đánh giá sau khi đơn hàng hoàn tất, kèm mã giảm giá khuyến khích khách quay lại.
                   </Text>
-                  <Flex align="center" gap={10}>
-                    <SettingsSwitch label="Bật email xin đánh giá tự động" checked={rr.enabled} onChange={(v) => urs("enabled", v)} />
-                    <Text style={{ fontSize: 13 }}>Bật email xin đánh giá tự động</Text>
-                  </Flex>
+                  <SwitchRow
+                    label="Bật email xin đánh giá tự động"
+                    checked={rr.enabled}
+                    onChange={(v) => urs("enabled", v)}
+                  />
                   <div>
-                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Cổng gửi email</Text>
+                    <label htmlFor="f1g-rr-backend" className="f1g-field-label">Cổng gửi email</label>
                     <Select
+                      id="f1g-rr-backend"
+                      aria-label="Cổng gửi email"
                       value={rrBackendValue}
                       onChange={(v) => {
                         if (v === "gmail") {
@@ -2189,17 +2223,19 @@ const SettingsPage = () => {
                         </div>
                       )}
                       <div>
-                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>SMTP host</Text>
-                        <Input value={rr.smtp?.host || ""} onChange={(e) => ursSmtp("host", e.target.value)} size="small" placeholder="smtp.gmail.com" />
+                        <label htmlFor="f1g-rr-smtp-host" className="f1g-field-label">SMTP host</label>
+                        <Input id="f1g-rr-smtp-host" value={rr.smtp?.host || ""} onChange={(e) => ursSmtp("host", e.target.value)} size="small" placeholder="smtp.gmail.com" />
                       </div>
                       <Row gutter={12}>
                         <Col span={12}>
-                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Port</Text>
-                          <InputNumber min={1} max={65535} size="small" style={{ width: "100%" }} value={rr.smtp?.port ?? 587} onChange={(v) => ursSmtp("port", v ?? 587)} />
+                          <label htmlFor="f1g-rr-smtp-port" className="f1g-field-label">Port</label>
+                          <InputNumber id="f1g-rr-smtp-port" aria-label="Port" min={1} max={65535} size="small" style={{ width: "100%" }} value={rr.smtp?.port ?? 587} onChange={(v) => ursSmtp("port", v ?? 587)} />
                         </Col>
                         <Col span={12}>
-                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Bảo mật (TLS)</Text>
+                          <label htmlFor="f1g-rr-smtp-tls" className="f1g-field-label">Bảo mật (TLS)</label>
                           <Select
+                            id="f1g-rr-smtp-tls"
+                            aria-label="Bảo mật TLS"
                             value={rr.smtp?.tls ?? "starttls"}
                             onChange={(v) => ursSmtp("tls", v)}
                             size="small"
@@ -2212,12 +2248,13 @@ const SettingsPage = () => {
                         </Col>
                       </Row>
                       <div>
-                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>SMTP user</Text>
-                        <Input value={rr.smtp?.user || ""} onChange={(e) => ursSmtp("user", e.target.value)} size="small" placeholder="shop@gmail.com" />
+                        <label htmlFor="f1g-rr-smtp-user" className="f1g-field-label">SMTP user</label>
+                        <Input id="f1g-rr-smtp-user" value={rr.smtp?.user || ""} onChange={(e) => ursSmtp("user", e.target.value)} size="small" placeholder="shop@gmail.com" />
                       </div>
                       <div>
-                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>SMTP password / App password</Text>
+                        <label htmlFor="f1g-rr-smtp-pass" className="f1g-field-label">SMTP password / App password</label>
                         <Input.Password
+                          id="f1g-rr-smtp-pass"
                           value={rrPassword}
                           onChange={(e) => setRrPassword(e.target.value)}
                           size="small"
@@ -2230,12 +2267,12 @@ const SettingsPage = () => {
                       </div>
                       <Row gutter={12}>
                         <Col span={12}>
-                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Email người gửi</Text>
-                          <Input value={rr.smtp?.from_email || ""} onChange={(e) => ursSmtp("from_email", e.target.value)} size="small" placeholder="shop@gmail.com" />
+                          <label htmlFor="f1g-rr-smtp-from-email" className="f1g-field-label">Email người gửi</label>
+                          <Input id="f1g-rr-smtp-from-email" value={rr.smtp?.from_email || ""} onChange={(e) => ursSmtp("from_email", e.target.value)} size="small" placeholder="shop@gmail.com" />
                         </Col>
                         <Col span={12}>
-                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Tên người gửi</Text>
-                          <Input value={rr.smtp?.from_name || ""} onChange={(e) => ursSmtp("from_name", e.target.value)} size="small" placeholder="Tên shop" />
+                          <label htmlFor="f1g-rr-smtp-from-name" className="f1g-field-label">Tên người gửi</label>
+                          <Input id="f1g-rr-smtp-from-name" value={rr.smtp?.from_name || ""} onChange={(e) => ursSmtp("from_name", e.target.value)} size="small" placeholder="Tên shop" />
                         </Col>
                       </Row>
                     </>
@@ -2243,8 +2280,9 @@ const SettingsPage = () => {
                   {(rr.backend === "resend" || rr.backend === "sendgrid") && (
                     <>
                       <div>
-                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>API key {rr.backend === "resend" ? "Resend" : "SendGrid"}</Text>
+                        <label htmlFor="f1g-rr-api-key" className="f1g-field-label">API key {rr.backend === "resend" ? "Resend" : "SendGrid"}</label>
                         <Input.Password
+                          id="f1g-rr-api-key"
                           value={rrApiKey}
                           onChange={(e) => setRrApiKey(e.target.value)}
                           size="small"
@@ -2257,12 +2295,12 @@ const SettingsPage = () => {
                       </div>
                       <Row gutter={12}>
                         <Col span={12}>
-                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Email người gửi</Text>
-                          <Input value={rr.from_email || ""} onChange={(e) => urs("from_email", e.target.value)} size="small" placeholder="reviews@shop.vn" />
+                          <label htmlFor="f1g-rr-from-email" className="f1g-field-label">Email người gửi</label>
+                          <Input id="f1g-rr-from-email" value={rr.from_email || ""} onChange={(e) => urs("from_email", e.target.value)} size="small" placeholder="reviews@shop.vn" />
                         </Col>
                         <Col span={12}>
-                          <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Tên người gửi</Text>
-                          <Input value={rr.from_name || ""} onChange={(e) => urs("from_name", e.target.value)} size="small" placeholder="Tên shop" />
+                          <label htmlFor="f1g-rr-from-name" className="f1g-field-label">Tên người gửi</label>
+                          <Input id="f1g-rr-from-name" value={rr.from_name || ""} onChange={(e) => urs("from_name", e.target.value)} size="small" placeholder="Tên shop" />
                         </Col>
                       </Row>
                     </>
@@ -2270,21 +2308,22 @@ const SettingsPage = () => {
                   <Divider style={{ margin: "2px 0" }} />
                   <Row gutter={12}>
                     <Col span={12}>
-                      <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Gửi sau (ngày)</Text>
-                      <InputNumber min={0} max={60} size="small" style={{ width: "100%" }} value={rr.delay_days ?? 3} onChange={(v) => urs("delay_days", v ?? 3)} />
+                      <label htmlFor="f1g-rr-delay" className="f1g-field-label">Gửi sau (ngày)</label>
+                      <InputNumber id="f1g-rr-delay" aria-label="Gửi sau (ngày)" min={0} max={60} size="small" style={{ width: "100%" }} value={rr.delay_days ?? 3} onChange={(v) => urs("delay_days", v ?? 3)} />
                     </Col>
                     <Col span={12}>
-                      <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Mã giảm giá</Text>
-                      <Input value={rr.discount_code || ""} onChange={(e) => urs("discount_code", e.target.value)} size="small" placeholder="VD: REVIEW10" maxLength={64} />
+                      <label htmlFor="f1g-rr-discount" className="f1g-field-label">Mã giảm giá</label>
+                      <Input id="f1g-rr-discount" value={rr.discount_code || ""} onChange={(e) => urs("discount_code", e.target.value)} size="small" placeholder="VD: REVIEW10" maxLength={64} />
                     </Col>
                   </Row>
                   <div>
-                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Tiêu đề email</Text>
-                    <Input value={rr.subject_tpl || ""} onChange={(e) => urs("subject_tpl", e.target.value)} size="small" />
+                    <label htmlFor="f1g-rr-subject" className="f1g-field-label">Tiêu đề email</label>
+                    <Input id="f1g-rr-subject" value={rr.subject_tpl || ""} onChange={(e) => urs("subject_tpl", e.target.value)} size="small" />
                   </div>
                   <div>
-                    <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Nội dung email</Text>
+                    <label htmlFor="f1g-rr-body" className="f1g-field-label">Nội dung email</label>
                     <Input.TextArea
+                      id="f1g-rr-body"
                       value={rr.body_tpl || ""}
                       onChange={(e) => urs("body_tpl", e.target.value)}
                       rows={6}
@@ -2312,7 +2351,7 @@ const SettingsPage = () => {
     <AdminLayout>
       <style>{`
         .f1g-settings-page {
-          height: calc(100vh - 48px);
+          height: calc(100vh - 104px);
           min-height: 0;
           overflow: hidden;
           display: flex;
@@ -2560,7 +2599,14 @@ const SettingsPage = () => {
               { title: "Cấu hình" },
             ]}
           />
-          <Title level={4}>Cấu hình</Title>
+          <Flex justify="space-between" align="center" gap={12} wrap="wrap">
+            <Title level={4}>Cấu hình</Title>
+            <Link to="/health">
+              <Button size="small" icon={<ToolOutlined />}>
+                Chẩn đoán kỹ thuật & Vận hành
+              </Button>
+            </Link>
+          </Flex>
         </div>
 
       <Row gutter={24} className="f1g-settings-workspace">
@@ -2651,6 +2697,12 @@ const SettingsPage = () => {
       </Row>
 
       </div>
+
+      <UpgradePromptModal
+        open={upgradeOpen}
+        onClose={() => setUpgradeOpen(false)}
+        featureName="Tóm tắt đánh giá bằng AI"
+      />
     </AdminLayout>
   );
 };

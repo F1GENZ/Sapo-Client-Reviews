@@ -10,6 +10,16 @@ export const fetchAppSession = async () => {
   return res.data?.data;
 };
 
+export const fetchScriptTagStatus = async () => {
+  const res = await httpClient.get("/api/admin/script-tag");
+  return res.data?.data;
+};
+
+export const enableScriptTag = async () => {
+  const res = await httpClient.post("/api/admin/script-tag");
+  return res.data?.data;
+};
+
 export const exchangeHandoff = async (handoffCode) => {
   const res = await httpClient.post(
     "/api/auth/session/exchange",

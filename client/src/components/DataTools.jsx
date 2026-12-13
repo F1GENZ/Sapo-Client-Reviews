@@ -193,7 +193,7 @@ export const ImportModal = ({
         type="info"
         showIcon
         message="Kiểm tra trước khi nhập"
-        description={`Bước 1 kiểm tra định dạng và sản phẩm; bước 2 mới ghi vào hệ thống. Tối đa 2000 dòng mỗi lần.`}
+        description="Bước 1 kiểm tra định dạng và sản phẩm; bước 2 mới ghi vào hệ thống. Tối đa 2.000 dòng mỗi lần."
         style={{ marginBottom: 12 }}
       />
       <Flex gap={8} align="center" wrap style={{ marginBottom: 12 }}>
@@ -274,7 +274,7 @@ export const BulkActionBar = ({ count, onClear, actions, busy }) => {
             key={action.key}
             title={action.confirm}
             okText={action.label}
-            cancelText="Huỷ"
+            cancelText="Hủy"
             okButtonProps={{ danger: action.danger }}
             onConfirm={action.onClick}
             disabled={busy}

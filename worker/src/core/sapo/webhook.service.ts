@@ -10,6 +10,7 @@ import { PurchaseStoreService } from '../purchase/purchase-store.service';
 import { HmacVerifierService } from './hmac-verifier.service';
 import { SapoService } from './sapo.service';
 import { normalizeShopDomain, ShopDomainService } from './shop-domain.service';
+import { classifyShopDomainKind, extractStoreProfile, persistStoreProfile } from './store-profile';
 import { UninstallService } from './uninstall.service';
 import { normalizeWebhookTopic } from './webhook-topic-normalizer';
 
@@ -363,7 +364,13 @@ export class WebhookService {
     if (install?.status === 'uninstalled') return { ok: true, ignored: true, topic, storeDomain, reason: 'store_uninstalled' };
 
     if (topic === 'store/update') {
-      await this.mapStoreDomains(storeDomain, install?.shopId ?? null, payload);
+      const extractedProfile = extractStoreProfile(payload);
+      await this.mapStoreDomains(storeDomain, install?.shopId ?? null, payload, extractedProfile.primaryDomain ?? null);
+      await persistStoreProfile(this.prisma, storeDomain, payload).catch((error: unknown) => {
+        this.logger.warn(
+          `Store profile sync failed for ${storeDomain}: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+      });
       return { ok: true, topic, storeDomain };
     }
     if (topic.startsWith('products/')) {
@@ -375,10 +382,26 @@ export class WebhookService {
   }
 
   // Safety: never re-point a domain that another store owns; only domains with no active owner are added.
-  private async mapStoreDomains(storeDomain: string, shopId: string | null, payload: Record<string, unknown>): Promise<void> {
+  private async mapStoreDomains(
+    storeDomain: string,
+    shopId: string | null,
+    payload: Record<string, unknown>,
+    primaryDomain: string | null = null,
+  ): Promise<void> {
     for (const domain of this.shopDomains.collectDomains(payload)) {
       const owner = await this.shopDomains.resolveStoreDomain(domain);
+      const kind = classifyShopDomainKind(domain, primaryDomain);
       if (owner === storeDomain) {
+        if (shopId && STORE_DOMAIN_RE.test(domain)) {
+          const id = `${storeDomain}:${domain}`;
+          await this.prisma.shopDomain
+            .upsert({
+              where: { id },
+              create: { id, shopId, storeDomain, domain, kind, active: true },
+              update: { active: true, tombstonedAt: null, shopId, storeDomain, kind },
+            })
+            .catch(() => undefined);
+        }
         await this.shopDomains.saveMapping(storeDomain, domain);
         continue;
       }
@@ -386,8 +409,8 @@ export class WebhookService {
       const id = `${storeDomain}:${domain}`;
       await this.prisma.shopDomain.upsert({
         where: { id },
-        create: { id, shopId, storeDomain, domain, kind: 'custom', active: true },
-        update: { active: true, tombstonedAt: null, shopId, storeDomain },
+        create: { id, shopId, storeDomain, domain, kind, active: true },
+        update: { active: true, tombstonedAt: null, shopId, storeDomain, kind },
       });
       await this.shopDomains.saveMapping(storeDomain, domain);
     }

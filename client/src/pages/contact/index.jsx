@@ -30,7 +30,7 @@ const contacts = [
     tag: { color: "blue", text: "Ưu tiên" },
   },
   {
-    icon: <MessageOutlined style={{ color: "#722ed1", fontSize: 18 }} />,
+    icon: <MessageOutlined style={{ color: "#0284c7", fontSize: 18 }} />,
     label: "Zalo OA",
     value: "F1GENZ Support",
     href: "https://zalo.me/f1genz",
@@ -92,6 +92,7 @@ const ContactPage = () => (
     <Breadcrumb
       items={[
         { title: <Link to="/"><HomeOutlined /></Link> },
+        { title: <Link to="/guide">Hướng dẫn & Hỗ trợ</Link> },
         { title: "Liên hệ" },
       ]}
       style={{ marginBottom: 16 }}
@@ -101,11 +102,11 @@ const ContactPage = () => (
       <div>
         <Title level={4} style={{ margin: 0 }}>Liên hệ hỗ trợ</Title>
         <Text type="secondary" style={{ fontSize: 13 }}>
-          Kênh hỗ trợ cho chủ shop và đội kỹ thuật khi cần xử lý theme/storefront.
+          Kênh hỗ trợ cho chủ shop và đội kỹ thuật khi cần gắn widget hoặc xử lý giao diện.
         </Text>
       </div>
       <Link to="/dev">
-        <Tag color="blue" style={{ padding: "4px 10px", margin: 0 }}>Hướng dẫn kỹ thuật</Tag>
+        <Tag color="blue" style={{ padding: "4px 10px", margin: 0 }}>Hướng dẫn gắn vào theme</Tag>
       </Link>
     </Flex>
 
@@ -114,19 +115,19 @@ const ContactPage = () => (
       showIcon
       style={{ marginBottom: 16 }}
       message="Ưu tiên gửi kèm ngữ cảnh"
-      description="Khi báo lỗi, gửi thêm tên miền cửa hàng (tên miền cửa hàng, dạng ten-cua-hang.mysapo.net), link sản phẩm, ảnh màn hình và bước tái hiện để xử lý nhanh hơn."
+      description="Khi báo lỗi hoặc nhờ gắn widget, vui lòng gửi kèm tên miền cửa hàng (dạng ten-cua-hang.mysapo.net), đường dẫn sản phẩm, ảnh màn hình và bước tái hiện để xử lý nhanh hơn."
     />
 
     <div
       className="f1g-contact-grid"
       style={{
-        alignItems: "start",
+        alignItems: "stretch",
         display: "grid",
         gap: 16,
         gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
       }}
     >
-      <Card size="small" style={{ borderRadius: 12 }} styles={{ body: { padding: "8px 20px" } }}>
+      <Card size="small" style={{ borderRadius: 12, height: "100%" }} styles={{ body: { padding: "8px 20px" } }}>
         <Flex align="center" gap={8} style={{ paddingTop: 8, marginBottom: 2 }}>
           <CustomerServiceOutlined style={{ color: "#1677ff", fontSize: 16 }} />
           <Text strong>Thông tin liên hệ</Text>
@@ -139,7 +140,7 @@ const ContactPage = () => (
         ))}
       </Card>
 
-      <Card size="small" style={{ borderRadius: 12 }} styles={{ body: { padding: "16px 20px" } }}>
+      <Card size="small" style={{ borderRadius: 12, height: "100%" }} styles={{ body: { padding: "16px 20px" } }}>
         <Flex align="center" gap={8} style={{ marginBottom: 12 }}>
           <ClockCircleOutlined style={{ color: "#faad14", fontSize: 16 }} />
           <Text strong>Giờ hỗ trợ</Text>

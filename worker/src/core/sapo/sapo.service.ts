@@ -15,15 +15,39 @@ import { WebhookRegistrationService } from './webhook-registration.service';
 import { CatalogSyncService } from '../catalog/catalog-sync.service';
 import { ScriptTagService } from '../script-tag/script-tag.service';
 import { EntitlementService } from '../billing/entitlement.service';
+import { withDeadline } from '../common/deadline';
+import {
+  classifyShopDomainKind,
+  DEFAULT_PLAN_PRICE_VND,
+  extractStoreProfile,
+  formatFallbackShopName,
+  persistStoreProfile,
+  readStoreProfile,
+  type StoreProfile,
+} from './store-profile';
 
 const BLOCKED_STATUSES = new Set(['canceled', 'expired', 'needs_reinstall', 'declined', 'uninstalled']);
 
 const SAPO_SHOP_DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.mysapo\.net$/i;
+const LAZY_SHOP_FETCH_TIMEOUT_MS = 2_500;
+const PROFILE_BACKFILL_COOLDOWN_MS = 10 * 60_000;
+const DOMAIN_KIND_PRIORITY: Record<string, number> = {
+  primary: 0,
+  custom: 1,
+  mysapo: 2,
+  alias: 3,
+};
 
 const timestampOf = (value: unknown): number => {
   if (!value) return 0;
   const parsed = value instanceof Date ? value : new Date(String(value));
   return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+};
+
+const toIsoStringOrNull = (value: unknown): string | null => {
+  if (!value) return null;
+  const parsed = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 };
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -34,6 +58,7 @@ export type HandoffResponse = { handoffCode: string; storeDomain: string; redire
 @Injectable()
 export class SapoService {
   private readonly logger = new Logger(SapoService.name);
+  private readonly profileBackfillAttempts = new Map<string, number>();
 
   constructor(
     @Inject(APP_ENV) private readonly env: AppEnv,
@@ -107,6 +132,8 @@ export class SapoService {
         return null;
       });
     if (!shop) throw new BadRequestException('Failed to verify store identity');
+
+    await this.persistStoreProfileSafe(storeDomain, shop);
 
     return this.resolveSession(storeDomain, oauthState.redirectTo);
   }
@@ -193,20 +220,10 @@ export class SapoService {
       });
       this.logger.log(`[install] appInstall upserted for ${storeDomain}`);
 
-      for (const domain of domains) {
-        await this.prisma.$transaction([
-          this.prisma.shopDomain.updateMany({
-            where: { domain, active: true, storeDomain: { not: storeDomain } },
-            data: { active: false, tombstonedAt: new Date() },
-          }),
-          this.prisma.shopDomain.upsert({
-            where: { id: `${storeDomain}:${domain}` },
-            create: { id: `${storeDomain}:${domain}`, shopId: shopRow.id, storeDomain, domain, kind: 'custom', active: true },
-            update: { active: true, tombstonedAt: null, shopId: shopRow.id, storeDomain },
-          }),
-        ]);
-        await this.shopDomains.saveMapping(storeDomain, domain);
-      }
+      await this.persistStoreProfileSafe(storeDomain, shop);
+
+      const primaryDomain = extractStoreProfile(shop).primaryDomain ?? null;
+      await this.upsertShopDomains(shopRow.id, storeDomain, domains, primaryDomain);
 
       const accessToken = tokenPayload.access_token;
       const postInstallWork = Promise.allSettled([
@@ -270,28 +287,138 @@ export class SapoService {
     return install.lifecycleGeneration;
   }
 
-  async getSessionProbe(storeDomain: string): Promise<Record<string, unknown>> {
-    const [install, domain, entitlement] = await Promise.all([
-      this.prisma.appInstall.findUnique({ where: { storeDomain } }),
-      this.prisma.shopDomain.findFirst({
+  private async persistStoreProfileSafe(storeDomain: string, rawShop: unknown): Promise<StoreProfile | null> {
+    try {
+      return await persistStoreProfile(this.prisma, storeDomain, rawShop);
+    } catch (err: unknown) {
+      this.logger.warn(`[store-profile] persist failed for ${storeDomain}: ${errorMessage(err)}`);
+      return null;
+    }
+  }
+
+  private async upsertShopDomains(
+    shopId: string,
+    storeDomain: string,
+    domains: string[],
+    primaryDomain: string | null,
+  ): Promise<void> {
+    if (!this.prisma.shopDomain || typeof this.prisma.$transaction !== 'function') return;
+    const normalizedStore = normalizeShopDomain(storeDomain);
+    const uniqueDomains = Array.from(
+      new Set([...domains, ...(normalizedStore ? [normalizedStore] : [])].map((d) => normalizeShopDomain(d)).filter(Boolean)),
+    );
+    for (const domain of uniqueDomains) {
+      const kind = classifyShopDomainKind(domain, primaryDomain);
+      await this.prisma.$transaction([
+        this.prisma.shopDomain.updateMany({
+          where: { domain, active: true, storeDomain: { not: storeDomain } },
+          data: { active: false, tombstonedAt: new Date() },
+        }),
+        this.prisma.shopDomain.upsert({
+          where: { id: `${storeDomain}:${domain}` },
+          create: { id: `${storeDomain}:${domain}`, shopId, storeDomain, domain, kind, active: true },
+          update: { active: true, tombstonedAt: null, shopId, storeDomain, kind },
+        }),
+      ]);
+      await this.shopDomains.saveMapping(storeDomain, domain);
+    }
+  }
+
+  private shouldAttemptProfileBackfill(storeDomain: string): boolean {
+    const lastAttempt = this.profileBackfillAttempts.get(storeDomain);
+    if (lastAttempt !== undefined && Date.now() - lastAttempt < PROFILE_BACKFILL_COOLDOWN_MS) {
+      return false;
+    }
+    return true;
+  }
+
+  private async lookupPreferredShopDomain(storeDomain: string): Promise<string | undefined> {
+    try {
+      if (typeof this.prisma.shopDomain?.findMany === 'function') {
+        const rows = await this.prisma.shopDomain.findMany({
+          where: { storeDomain, active: true },
+          orderBy: [{ updatedAt: 'desc' }],
+          select: { domain: true, kind: true },
+        });
+        if (rows.length > 0) {
+          const sorted = [...rows].sort(
+            (a, b) =>
+              (DOMAIN_KIND_PRIORITY[String(a.kind ?? '')] ?? 99) -
+              (DOMAIN_KIND_PRIORITY[String(b.kind ?? '')] ?? 99),
+          );
+          return sorted[0]?.domain;
+        }
+        return undefined;
+      }
+      const single = await this.prisma.shopDomain?.findFirst({
         where: { storeDomain, active: true },
         orderBy: [{ kind: 'asc' }, { updatedAt: 'desc' }],
         select: { domain: true },
-      }).catch((err: unknown) => {
-        this.logger.warn(`[session] shop domain lookup failed for ${storeDomain}: ${errorMessage(err)}`);
-        return null;
-      }),
+      });
+      return single?.domain;
+    } catch (err: unknown) {
+      this.logger.warn(`[session] shop domain lookup failed for ${storeDomain}: ${errorMessage(err)}`);
+      return undefined;
+    }
+  }
+
+  async getSessionProbe(storeDomain: string): Promise<Record<string, unknown>> {
+    const [install, preferredDomain, entitlement] = await Promise.all([
+      this.prisma.appInstall.findUnique({ where: { storeDomain } }),
+      this.lookupPreferredShopDomain(storeDomain),
       this.entitlement ? this.entitlement.resolveEntitlement(storeDomain) : Promise.resolve(null),
     ]);
+
+    let storeProfile = readStoreProfile(install?.metadata);
+    if (install && !storeProfile?.name && this.shouldAttemptProfileBackfill(storeDomain)) {
+      const accessToken = this.decryptAccessToken(install);
+      if (accessToken && typeof this.sapoApi?.getShop === 'function') {
+        this.profileBackfillAttempts.set(storeDomain, Date.now());
+        try {
+          const fetchedShop = await withDeadline(LAZY_SHOP_FETCH_TIMEOUT_MS, (signal) =>
+            this.sapoApi.getShop(storeDomain, accessToken, { signal }),
+          );
+          const persisted = await this.persistStoreProfileSafe(storeDomain, fetchedShop);
+          if (persisted) {
+            storeProfile = { ...storeProfile, ...persisted };
+          }
+        } catch {
+          // Best-effort lazy backfill; fall back to storeDomain without failing session probe.
+        }
+      }
+    }
+
+    const primaryDomain = storeProfile?.primaryDomain || preferredDomain || storeDomain;
+    const shopName = storeProfile?.name || formatFallbackShopName(storeDomain);
+    const sapoAdminUrl = storeDomain ? `https://${storeDomain}/admin` : '';
+    const storefrontUrl = primaryDomain ? `https://${primaryDomain}` : '';
+    const installedAt = toIsoStringOrNull(install?.installedAt ?? install?.createdAt);
+    const featuresUnlocked = entitlement ? entitlement.featuresUnlocked : (install?.featuresUnlocked ?? false);
+    const rawPlan = entitlement?.rawPlan ?? 'free';
+    const billingEnforcementMode = entitlement?.enforcementMode ?? this.env.BILLING_ENFORCEMENT_MODE;
+    const billingStatus =
+      featuresUnlocked && rawPlan === 'paid'
+        ? 'active'
+        : billingEnforcementMode === 'shadow'
+          ? 'shadow_active'
+          : 'inactive';
+
     return {
       storeDomain,
-      shopDomain: domain?.domain,
+      shopDomain: preferredDomain,
+      shopName,
+      primaryDomain,
+      sapoAdminUrl,
+      storefrontUrl,
+      installedAt,
+      planPriceVnd: DEFAULT_PLAN_PRICE_VND,
+      billingStatus,
       status: install?.status || 'unknown',
-      featuresUnlocked: entitlement ? entitlement.featuresUnlocked : (install?.featuresUnlocked ?? false),
+      featuresUnlocked,
       plan: entitlement?.plan ?? 'free',
-      rawPlan: entitlement?.rawPlan ?? 'free',
+      rawPlan,
       entitlementSource: entitlement?.source ?? 'none',
-      billingEnforcementMode: entitlement?.enforcementMode ?? this.env.BILLING_ENFORCEMENT_MODE,
+      billingEnforcementMode,
       features: entitlement?.features,
       webhookStatus: install?.webhookRegistrationStatus || 'not_configured',
     };

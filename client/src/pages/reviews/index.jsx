@@ -65,6 +65,7 @@ import { useSearchParams } from "react-router-dom";
 import { toast } from "../../common/toast";
 import { getErrorMessage } from "../../common/getErrorMessage";
 import Link from "../../components/StoreLink";
+import { useStoreNavigate } from "../../hooks/useStoreRoute";
 
 const { Text, Title } = Typography;
 const { useBreakpoint } = Grid;
@@ -80,7 +81,7 @@ const STATUS_CONFIG = {
   pending: { label: "Chờ duyệt", color: "warning" },
   hidden: { label: "Đã ẩn", color: "default" },
   spam: { label: "Spam", color: "error" },
-  unreplied: { label: "Chưa phản hồi", color: "purple" },
+  unreplied: { label: "Chưa phản hồi", color: "blue" },
 };
 
 const EMPTY_STATUS_COUNTS = {
@@ -164,6 +165,7 @@ ReviewTableRow.displayName = "ReviewTableRow";
 
 const ReviewsPage = () => {
   const queryClient = useQueryClient();
+  const navigate = useStoreNavigate();
   const storeDomain = getStoreDomain();
   const screens = useBreakpoint();
   const isMobile = !screens.md;
@@ -720,15 +722,15 @@ const ReviewsPage = () => {
                 key === "spam"
                   ? "#ff4d4f"
                   : key === "unreplied"
-                    ? "#722ed1"
+                    ? "#0284c7"
                     : key === "pending"
                       ? "#faad14"
                       : undefined,
-              fontSize: 10,
-              lineHeight: "16px",
-              height: 16,
-              minWidth: 16,
-              padding: "0 4px",
+              fontSize: 12,
+              lineHeight: "18px",
+              height: 18,
+              minWidth: 18,
+              padding: "0 5px",
             }}
           />
         )}
@@ -823,7 +825,7 @@ const ReviewsPage = () => {
           <Col xs={24} sm={8}>
             <StatCard
               icon={<MessageOutlined />}
-              iconBg="linear-gradient(135deg, #722ed1, #531dab)"
+              iconBg="linear-gradient(135deg, #0284c7, #0369a1)"
               label="Chưa phản hồi"
               value={statusCounts.unreplied}
             />
@@ -1023,7 +1025,7 @@ const ReviewsPage = () => {
                 <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>
                   Nhập từ CSV/JSON
                 </Button>
-                <Button href="/dev" target="_blank" rel="noopener noreferrer">
+                <Button onClick={() => navigate("/dev")}>
                   Gắn widget vào theme
                 </Button>
               </Space>

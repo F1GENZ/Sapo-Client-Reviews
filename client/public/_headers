@@ -5,3 +5,18 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+/huong-dan/
+  Content-Type: text/html; charset=utf-8
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  Link: <https://reviews-sapo.f1genz.dev/huong-dan/>; rel="canonical"
+
+/huong-dan/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/huong-dan/img/*
+  Cache-Control: public, max-age=86400
+
+/huong-dan/video/*
+  Cache-Control: public, max-age=86400
+  Accept-Ranges: bytes

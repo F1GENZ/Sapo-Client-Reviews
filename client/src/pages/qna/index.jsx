@@ -36,6 +36,7 @@ import {
 import { PlusOutlined, HomeOutlined, UploadOutlined } from "@ant-design/icons";
 import { useSearchParams } from "react-router-dom";
 import Link from "../../components/StoreLink";
+import { useStoreNavigate } from "../../hooks/useStoreRoute";
 
 const { Title, Text } = Typography;
 const { TextArea } = Input;
@@ -53,7 +54,7 @@ const EMPTY_STATUS_COUNTS = {
 const STATUS_CONFIG = {
   all: { label: "Tất cả" },
   pending: { label: "Chờ duyệt", color: "warning" },
-  unanswered: { label: "Chưa trả lời", color: "purple" },
+  unanswered: { label: "Chưa trả lời", color: "blue" },
   answered: { label: "Đã trả lời", color: "success" },
   hidden: { label: "Đã ẩn", color: "default" },
 };
@@ -111,6 +112,7 @@ QuestionTableRow.displayName = "QuestionTableRow";
 
 const QnaPage = () => {
   const queryClient = useQueryClient();
+  const navigate = useStoreNavigate();
   const storeDomain = getStoreDomain();
   const screens = useBreakpoint();
   const isMobile = !screens.md;
@@ -445,10 +447,25 @@ const QnaPage = () => {
     }
   }, [getQuestionProductId, invalidateAll, patchQuestionCaches]);
 
+  const handleOpenCreateModal = useCallback(() => {
+    setShowCreateModal(true);
+  }, []);
+
+  useEffect(() => {
+    if (!showCreateModal) return;
+    form.setFieldsValue({ productId: selectedProduct || undefined });
+  }, [form, selectedProduct, showCreateModal]);
+
   const handleCreate = async (values) => {
+    const targetProductId = values.productId || selectedProduct;
+    if (!targetProductId) {
+      toast.warning("Vui lòng chọn sản phẩm");
+      return;
+    }
+    const { productId: _ignored, ...payload } = values;
     setCreating(true);
     try {
-      await createQuestion(selectedProduct, values);
+      await createQuestion(targetProductId, payload);
       toast.success("Đã tạo câu hỏi");
       setShowCreateModal(false);
       form.resetFields();
@@ -473,12 +490,12 @@ const QnaPage = () => {
             overflowCount={999999}
             size="small"
             style={{
-              backgroundColor: key === "pending" ? "#faad14" : key === "unanswered" ? "#722ed1" : undefined,
-              fontSize: 10,
-              lineHeight: "16px",
-              height: 16,
-              minWidth: 16,
-              padding: "0 4px",
+              backgroundColor: key === "pending" ? "#faad14" : key === "unanswered" ? "#0284c7" : undefined,
+              fontSize: 12,
+              lineHeight: "18px",
+              height: 18,
+              minWidth: 18,
+              padding: "0 5px",
             }}
           />
         ) : null}
@@ -522,23 +539,18 @@ const QnaPage = () => {
           <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)} style={actionButtonStyle}>
             Nhập CSV/JSON
           </Button>
-          <Tooltip title={!selectedProduct ? "Chọn sản phẩm trước để tạo câu hỏi" : undefined}>
-            <span>
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={() => setShowCreateModal(true)}
-                disabled={!selectedProduct}
-                style={{
-                  borderRadius: 6,
-                  ...actionButtonStyle,
-                  ...(isMobile ? { flexBasis: "100%" } : {}),
-                }}
-              >
-                Tạo câu hỏi
-              </Button>
-            </span>
-          </Tooltip>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={handleOpenCreateModal}
+            style={{
+              borderRadius: 6,
+              ...actionButtonStyle,
+              ...(isMobile ? { flexBasis: "100%" } : {}),
+            }}
+          >
+            Tạo câu hỏi
+          </Button>
         </div>
       </Flex>
 
@@ -643,7 +655,7 @@ const QnaPage = () => {
                 <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>
                   Nhập từ CSV/JSON
                 </Button>
-                <Button href="/dev" target="_blank" rel="noopener noreferrer">
+                <Button onClick={() => navigate("/dev")}>
                   Xem cách bật hỏi đáp
                 </Button>
               </Space>
@@ -733,6 +745,22 @@ const QnaPage = () => {
         destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={handleCreate} style={{ marginTop: 16 }}>
+          <Form.Item
+            name="productId"
+            label="Sản phẩm"
+            rules={[{ required: true, message: "Chọn sản phẩm" }]}
+          >
+            <Select
+              showSearch
+              optionFilterProp="label"
+              placeholder="Chọn sản phẩm…"
+              onSearch={setProductSearchQuery}
+              options={products.map((product) => ({
+                value: String(product.id),
+                label: product.title || `Sản phẩm #${product.id}`,
+              }))}
+            />
+          </Form.Item>
           <Form.Item
             name="author"
             label="Tên người hỏi"

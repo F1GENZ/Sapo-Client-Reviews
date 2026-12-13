@@ -1,0 +1,1209 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hướng dẫn cài đặt &amp; sử dụng F1GENZ Review cho Sapo</title>
+  <meta name="description" content="Hướng dẫn cài đặt, gắn 2 thẻ widget vào giao diện Sapo (.bwt), xem video hướng dẫn và cấu hình ứng dụng F1GENZ Review - Đánh giá &amp; Hỏi đáp sản phẩm." />
+  <link rel="canonical" href="https://reviews-sapo.f1genz.dev/huong-dan/" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Cpath d='M32 13l5.6 11.4 12.6 1.8-9.1 8.9 2.2 12.5L32 41.7l-11.3 5.9 2.2-12.5-9.1-8.9 12.6-1.8z' fill='%23f5b301'/%3E%3C/svg%3E" />
+  <style>
+    *, *::before, *::after, :focus, :focus-visible, :focus-within {
+      outline: none;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    :root {
+      --navy: #0f172a;
+      --navy-2: #1e293b;
+      --blue: #2563eb;
+      --blue-dark: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --blue-border: #bfdbfe;
+      --gold: #f5b301;
+      --gold-soft: #fffbeb;
+      --gold-border: #fde68a;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --muted: #475569;
+      --code-bg: #0d1117;
+      --code-text: #e6edf3;
+      --success: #15803d;
+      --success-soft: #f0fdf4;
+      --success-border: #bbf7d0;
+    }
+    html {
+      scroll-behavior: smooth;
+      font-size: 16px;
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a {
+      color: var(--blue);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    img {
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      color: #ffffff;
+    }
+    .topbar-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+    .brand:hover {
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+    }
+    .brand-sub {
+      font-size: 14px;
+      font-weight: 500;
+      color: #94a3b8;
+      margin-left: 4px;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.3;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .btn:hover {
+      text-decoration: none;
+    }
+    .btn-primary {
+      background: var(--blue);
+      color: #ffffff;
+    }
+    .btn-primary:hover {
+      background: var(--blue-dark);
+    }
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+    }
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+    .btn-light {
+      background: #ffffff;
+      border-color: var(--border);
+      color: var(--navy);
+    }
+    .btn-light:hover {
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 44px 20px 48px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .hero-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(245, 179, 1, 0.14);
+      border: 1px solid rgba(245, 179, 1, 0.38);
+      color: #fde047;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    .hero h1 {
+      margin: 0 0 12px;
+      font-size: clamp(26px, 3.6vw, 38px);
+      line-height: 1.24;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+    }
+    .hero p {
+      margin: 0 0 22px;
+      max-width: 760px;
+      font-size: 16px;
+      color: #cbd5e1;
+    }
+    .hero-cta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .hero-meta {
+      margin-top: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 24px;
+      font-size: 14px;
+      color: #cbd5e1;
+    }
+    .hero-meta span {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .dot-gold {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--gold);
+      flex: 0 0 auto;
+    }
+
+    /* Main 2-column layout */
+    .shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+    .shell > * {
+      min-width: 0;
+    }
+
+    /* TOC sidebar */
+    .toc {
+      position: sticky;
+      top: 78px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .toc-title {
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+    .toc details summary {
+      list-style: none;
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .toc details summary::-webkit-details-marker {
+      display: none;
+    }
+    @media (min-width: 960px) {
+      .toc details summary {
+        display: none;
+      }
+    }
+    .toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .toc-list a {
+      display: block;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text);
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .toc-list a:hover {
+      background: var(--blue-soft);
+      color: var(--blue);
+      text-decoration: none;
+    }
+    .toc-help {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .toc-help strong {
+      display: block;
+      color: var(--navy);
+      margin-bottom: 4px;
+    }
+
+    /* Content Sections */
+    .content {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      min-width: 0;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 26px 28px;
+      scroll-margin-top: 84px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .step-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--blue-soft);
+      border: 1px solid var(--blue-border);
+      color: var(--blue-dark);
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .step-badge.gold {
+      background: var(--gold-soft);
+      border-color: var(--gold-border);
+      color: #92400e;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.3;
+      color: var(--navy);
+      letter-spacing: -0.01em;
+    }
+    .card h3 {
+      margin: 22px 0 8px;
+      font-size: 17px;
+      color: var(--navy);
+    }
+    .card p {
+      margin: 0 0 12px;
+      font-size: 15px;
+      color: var(--text);
+    }
+    .card ul, .card ol {
+      margin: 0 0 14px;
+      padding-left: 22px;
+      font-size: 15px;
+    }
+    .card li {
+      margin-bottom: 8px;
+    }
+
+    /* Callout boxes */
+    .callout {
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin: 14px 0;
+      font-size: 14px;
+      border: 1px solid var(--blue-border);
+      background: var(--blue-soft);
+      color: #1e3a8a;
+    }
+    .callout.success {
+      background: var(--success-soft);
+      border-color: var(--success-border);
+      color: #14532d;
+    }
+    .callout.warn {
+      background: var(--gold-soft);
+      border-color: var(--gold-border);
+      color: #78350f;
+    }
+    .callout strong {
+      font-weight: 700;
+    }
+
+    /* Video player */
+    .video-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      margin: 14px 0 16px;
+    }
+    .video-frame video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      background: #0f172a;
+    }
+    .video-notice {
+      display: none;
+      margin-top: 10px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      color: #78350f;
+      font-size: 14px;
+    }
+    .chapters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .chapter-btn {
+      text-align: left;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .chapter-btn:hover {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+    }
+    .chapter-time {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--blue);
+      font-variant-numeric: tabular-nums;
+    }
+    .chapter-label {
+      font-size: 14px;
+      color: var(--navy);
+      font-weight: 500;
+    }
+
+    /* Domain personalizer */
+    .domain-bar {
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin: 14px 0 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .domain-bar label {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--navy);
+    }
+    .domain-input {
+      flex: 1 1 240px;
+      min-width: 0;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: var(--navy);
+      font-size: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .domain-input:focus {
+      border-color: var(--blue);
+    }
+
+    /* Code block */
+    .snippet-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin: 14px 0 18px;
+      background: var(--surface);
+    }
+    .snippet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .snippet-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+    .snippet-tag {
+      display: inline-block;
+      margin-left: 8px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--blue-soft);
+      color: var(--blue-dark);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .snippet-where {
+      padding: 10px 16px 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .code-wrap {
+      padding: 12px 16px 14px;
+    }
+    pre.code {
+      margin: 0;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--code-bg);
+      color: var(--code-text);
+      font-family: "Cascadia Code", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 14px;
+      line-height: 1.65;
+      overflow-x: auto;
+      max-width: 100%;
+    }
+    code.inline {
+      font-family: "Cascadia Code", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 14px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: #f1f5f9;
+      color: #0f172a;
+      border: 1px solid #e2e8f0;
+    }
+    .copy-btn {
+      background: var(--navy);
+      color: #ffffff;
+      border: 1px solid var(--navy);
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover {
+      background: var(--blue);
+      border-color: var(--blue);
+    }
+    .copy-btn.copied {
+      background: var(--success);
+      border-color: var(--success);
+    }
+    .snippet-note {
+      padding: 0 16px 14px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    /* Feature & screenshot grid */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 14px;
+      margin: 14px 0 20px;
+    }
+    .feature-item {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .feature-item strong {
+      display: block;
+      font-size: 15px;
+      color: var(--navy);
+      margin-bottom: 6px;
+    }
+    .feature-item p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .shot-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+    }
+    .shot-card {
+      margin: 0;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    .shot-card img {
+      width: 100%;
+      height: auto;
+      border-bottom: 1px solid var(--border);
+    }
+    .shot-card figcaption {
+      padding: 10px 14px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .shot-card figcaption strong {
+      color: var(--navy);
+    }
+
+    /* Checklist */
+    .checklist {
+      list-style: none;
+      padding: 0;
+      margin: 12px 0 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .checklist li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 0;
+      font-size: 15px;
+    }
+    .check-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--success-soft);
+      border: 1px solid var(--success-border);
+      color: var(--success);
+      font-weight: 700;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      margin-top: 2px;
+    }
+
+    /* FAQ */
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .faq-item {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #f8fafc;
+      padding: 14px 16px;
+    }
+    .faq-item summary {
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--navy);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+    .faq-item summary::after {
+      content: "+";
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--blue);
+      flex: 0 0 auto;
+    }
+    .faq-item[open] summary::after {
+      content: "−";
+    }
+    .faq-body {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 15px;
+      color: var(--muted);
+    }
+
+    /* Support banner */
+    .support-card {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #ffffff;
+      border-color: #1e3a8a;
+    }
+    .support-card h2 {
+      color: #ffffff;
+    }
+    .support-card p {
+      color: #dbeafe;
+    }
+    .support-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .support-tile {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      padding: 14px 16px;
+      color: #ffffff;
+      display: block;
+    }
+    .support-tile:hover {
+      background: rgba(255, 255, 255, 0.14);
+      text-decoration: none;
+    }
+    .support-tile small {
+      display: block;
+      font-size: 14px;
+      color: #93c5fd;
+      margin-bottom: 4px;
+    }
+    .support-tile strong {
+      font-size: 15px;
+      color: #ffffff;
+      word-break: break-word;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      background: #ffffff;
+      padding: 20px;
+      text-align: center;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    @media (max-width: 959px) {
+      .shell {
+        grid-template-columns: minmax(0, 1fr);
+        padding-top: 20px;
+      }
+      .toc {
+        position: static;
+      }
+      .toc-title {
+        display: none;
+      }
+      .toc-list {
+        margin-top: 10px;
+      }
+    }
+    @media (max-width: 600px) {
+      .card {
+        padding: 20px 16px;
+      }
+      .hero {
+        padding: 32px 16px 36px;
+      }
+      .topbar-inner {
+        padding: 10px 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5l2.8 5.7 6.3.9-4.5 4.4 1.1 6.2L12 16.8 6.3 19.7l1.1-6.2-4.5-4.4 6.3-.9L12 2.5z" fill="#f5b301" />
+          </svg>
+        </span>
+        <span>F1GENZ Review <span class="brand-sub">cho Sapo</span></span>
+      </a>
+      <div class="topbar-actions">
+        <a class="btn btn-ghost" href="https://f1genz-seafoods.mysapo.net" target="_blank" rel="noopener">Xem cửa hàng demo</a>
+        <a class="btn btn-primary" href="#ho-tro">Nhờ hỗ trợ gắn miễn phí</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="hero" id="top">
+    <div class="hero-inner">
+      <div class="hero-eyebrow">&#9733; Tài liệu hướng dẫn chính thức dành cho chủ cửa hàng Sapo</div>
+      <h1>Hướng dẫn cài đặt &amp; sử dụng F1GENZ Review</h1>
+      <p>Toàn bộ quy trình từ lúc cài ứng dụng trên Kho ứng dụng Sapo, dán 2 thẻ widget vào giao diện <code class="inline" style="background:rgba(255,255,255,0.12);color:#ffffff;border-color:rgba(255,255,255,0.2);">.bwt</code> đến cấu hình giao diện, kiểm duyệt đánh giá, hỏi đáp và hiển thị sao đánh giá trên Google.</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="#video">Xem video hướng dẫn</a>
+        <a class="btn btn-ghost" href="#buoc-2">Lấy 2 đoạn mã gắn giao diện</a>
+      </div>
+      <div class="hero-meta">
+        <span><i class="dot-gold" aria-hidden="true"></i>Loader CSS/JS tự gắn qua Script Tag</span>
+        <span><i class="dot-gold" aria-hidden="true"></i>Chỉ dán 2 thẻ ngắn vào giao diện, không sửa layout</span>
+        <span><i class="dot-gold" aria-hidden="true"></i>Hỗ trợ kỹ thuật gắn miễn phí qua Zalo &amp; Email</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="shell">
+    <nav class="toc" aria-label="Mục lục hướng dẫn">
+      <p class="toc-title">Mục lục nhanh</p>
+      <details id="toc-details" open>
+        <summary>Mục lục hướng dẫn</summary>
+        <ul class="toc-list">
+          <li><a href="#video">Video hướng dẫn</a></li>
+          <li><a href="#buoc-1">Bước 1: Cài app từ Sapo</a></li>
+          <li><a href="#buoc-2">Bước 2: Gắn vào giao diện (.bwt)</a></li>
+          <li><a href="#buoc-3">Bước 3: Cấu hình &amp; quản lý</a></li>
+          <li><a href="#faq">Câu hỏi thường gặp</a></li>
+          <li><a href="#ho-tro">Hỗ trợ gắn miễn phí</a></li>
+        </ul>
+      </details>
+      <div class="toc-help">
+        <strong>Cần gắn nhanh lên theme?</strong>
+        Đội kỹ thuật F1GENZ hỗ trợ gắn miễn phí cho mọi cửa hàng cài ứng dụng.
+      </div>
+    </nav>
+
+    <main class="content">
+      <!-- Video Section -->
+      <section class="card" id="video">
+        <div class="section-head">
+          <span class="step-badge gold">Video 16:9</span>
+          <h2>Video hướng dẫn cài đặt &amp; sử dụng</h2>
+        </div>
+        <p>Xem nhanh thao tác thực tế từ lúc cài ứng dụng trên Sapo, dán 2 thẻ widget vào giao diện đến kiểm duyệt đánh giá và xem kết quả ngoài website.</p>
+        <div class="video-frame">
+          <video id="guide-video" controls playsinline preload="metadata" poster="/huong-dan/img/video-poster.png">
+            <source src="/huong-dan/video/huong-dan-f1genz-review-sapo.mp4" type="video/mp4" />
+            Trình duyệt của bạn không hỗ trợ phát video trực tiếp. Bạn có thể xem hướng dẫn từng bước chi tiết ngay bên dưới.
+          </video>
+        </div>
+        <div id="video-notice" class="video-notice" role="status">
+          Trình duyệt chưa tải được tệp video. Bạn có thể thao tác ngay theo 3 bước chi tiết kèm nút sao chép mã bên dưới, hoặc liên hệ <a href="#ho-tro">đội ngũ F1GENZ hỗ trợ gắn miễn phí</a>.
+        </div>
+        <div class="chapters" aria-label="Các mốc nội dung trong video">
+          <button type="button" class="chapter-btn" data-seek="0" data-time="0">
+            <span class="chapter-time">00:00</span>
+            <span class="chapter-label">1. Cài ứng dụng từ Kho Sapo</span>
+          </button>
+          <button type="button" class="chapter-btn" data-seek="14" data-time="14">
+            <span class="chapter-time">00:14</span>
+            <span class="chapter-label">2. Dán 2 thẻ widget vào .bwt</span>
+          </button>
+          <button type="button" class="chapter-btn" data-seek="28" data-time="28">
+            <span class="chapter-time">00:28</span>
+            <span class="chapter-label">3. Cấu hình &amp; Storefront</span>
+          </button>
+          <button type="button" class="chapter-btn" data-seek="42" data-time="42">
+            <span class="chapter-time">00:42</span>
+            <span class="chapter-label">4. Gói dịch vụ &amp; Hỗ trợ</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Step 1 -->
+      <section class="card" id="buoc-1">
+        <div class="section-head">
+          <span class="step-badge">Bước 1</span>
+          <h2>Cài đặt ứng dụng từ Kho ứng dụng Sapo</h2>
+        </div>
+        <ol>
+          <li>Truy cập trang ứng dụng <strong>F1GENZ Reviews - Đánh giá sản phẩm</strong> trên Kho ứng dụng Sapo (<a href="https://apps.sapo.vn" target="_blank" rel="noopener">apps.sapo.vn</a>) và bấm <strong>Cài đặt ngay</strong>.</li>
+          <li>Nhập tên miền cửa hàng Sapo của bạn (dạng <code class="inline">ten-cua-hang.mysapo.net</code>) rồi đăng nhập bằng tài khoản quản trị cửa hàng.</li>
+          <li>Kiểm tra danh sách quyền ứng dụng cần dùng và bấm <strong>Cài đặt</strong> để xác nhận. Sau vài giây, trang quản trị F1GENZ Review sẽ tự mở ngay bên trong quản trị Sapo của bạn.</li>
+        </ol>
+        <div class="callout success">
+          <strong>An toàn tuyệt đối cho giao diện của bạn:</strong> Ngay sau khi cài đặt, ứng dụng <strong>tự động đăng ký Script Tag loader CSS/JS</strong> trên toàn bộ website. Ứng dụng <strong>không xin quyền đọc hay ghi tệp giao diện</strong>, không tự ý chỉnh sửa mã nguồn theme của cửa hàng.
+        </div>
+      </section>
+
+      <!-- Step 2 -->
+      <section class="card" id="buoc-2">
+        <div class="section-head">
+          <span class="step-badge">Bước 2</span>
+          <h2>Gắn 2 thẻ widget vào giao diện <code class="inline">.bwt</code></h2>
+        </div>
+        <p>Vì bộ nạp JS/CSS đã được ứng dụng tự gắn sẵn bằng Script Tag, bạn chỉ cần mở <strong>Website &rarr; Giao diện &rarr; Thao tác &rarr; Chỉnh sửa mã HTML/CSS</strong> trong Sapo Admin và dán đúng <strong>2 đoạn mã ngắn</strong> dưới đây đúng một lần.</p>
+
+        <div class="domain-bar">
+          <label for="store-domain-input">Tên miền cửa hàng Sapo của bạn:</label>
+          <input id="store-domain-input" class="domain-input" type="text" value="ten-cua-hang.mysapo.net" placeholder="vd: my-shop.mysapo.net" autocomplete="off" />
+          <button type="button" class="btn btn-light" id="reset-domain-btn">Đặt lại mẫu</button>
+        </div>
+
+        <div class="snippet-box">
+          <div class="snippet-head">
+            <div>
+              <span class="snippet-title">2.1 Khối đánh giá &amp; hỏi đáp sản phẩm</span>
+              <span class="snippet-tag">Trang sản phẩm</span>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="code-pdp">Sao chép</button>
+          </div>
+          <div class="snippet-where">
+            Vị trí dán: mở tệp <code class="inline">templates/product.bwt</code>, dán ngay dưới phần mô tả sản phẩm hoặc trong tab Đánh giá.
+          </div>
+          <div class="code-wrap">
+            <pre class="code" id="code-pdp">&lt;f1genz-reviews
+  product-id="{{ product.id }}"
+  storeDomain="ten-cua-hang.mysapo.net"
+  customer-email="{{ customer.email | escape }}"
+  customer-phone="{{ customer.phone | escape }}"
+&gt;&lt;/f1genz-reviews&gt;</pre>
+          </div>
+          <div class="snippet-note">
+            <strong>Lưu ý:</strong> Phần tử <code class="inline">&lt;f1genz-reviews&gt;</code> tự tải toàn bộ khu vực đánh giá, hỏi đáp và dữ liệu có cấu trúc <strong>JSON-LD (Product + AggregateRating)</strong> phục vụ sao đánh giá trên Google; bạn không cần thêm thẻ <code class="inline">&lt;script&gt;</code> nào khác. Hai thuộc tính <code class="inline">customer-email</code> và <code class="inline">customer-phone</code> giúp tự nhận diện khách đã đăng nhập khi bật chế độ <em>Chỉ khách đã mua hàng mới được đánh giá</em>.
+          </div>
+        </div>
+
+        <div class="snippet-box">
+          <div class="snippet-head">
+            <div>
+              <span class="snippet-title">2.2 Huy hiệu số sao trên thẻ sản phẩm</span>
+              <span class="snippet-tag">Trang chủ &amp; Danh mục</span>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="code-badge">Sao chép</button>
+          </div>
+          <div class="snippet-where">
+            Vị trí dán: mở tệp thẻ sản phẩm trong thư mục <code class="inline">snippets/</code> (thường tên là <code class="inline">product-item.bwt</code>, <code class="inline">product-grid-item.bwt</code> hoặc tệp card sản phẩm của giao diện), dán ngay sau khối giá hoặc tên sản phẩm.
+          </div>
+          <div class="code-wrap">
+            <pre class="code" id="code-badge">&lt;f1genz-rating-badge
+  product-id="{{ product.id }}"
+  storeDomain="ten-cua-hang.mysapo.net"
+&gt;&lt;/f1genz-rating-badge&gt;</pre>
+          </div>
+          <div class="snippet-note">
+            <strong>Lưu ý:</strong> Chỉ dán <code class="inline">&lt;f1genz-rating-badge&gt;</code> vào thẻ sản phẩm, không dán <code class="inline">&lt;f1genz-reviews&gt;</code> vào danh sách. Nếu giao diện cũ đang có huy hiệu <code class="inline">sapo-product-reviews-badge</code>, hãy gỡ hoặc bọc trong <code class="inline">{% comment %} ... {% endcomment %}</code> để tránh hiển thị 2 hàng sao trùng nhau.
+          </div>
+        </div>
+
+        <h3>Kiểm tra nhanh sau khi gắn</h3>
+        <ul class="checklist">
+          <li><span class="check-dot" aria-hidden="true">&#10003;</span><span>Mở một sản phẩm bất kỳ trên website: khu vực đánh giá và nút gửi đánh giá hiển thị đúng vị trí đã dán.</span></li>
+          <li><span class="check-dot" aria-hidden="true">&#10003;</span><span>Mở trang chủ và trang danh mục: huy hiệu số sao hiển thị gọn ngay trên thẻ sản phẩm, không bị lặp 2 huy hiệu.</span></li>
+          <li><span class="check-dot" aria-hidden="true">&#10003;</span><span>Dán đường dẫn trang sản phẩm đã có ít nhất 1 đánh giá được duyệt vào <strong>Google Rich Results Test</strong> để kiểm tra <code class="inline">Product</code> và <code class="inline">AggregateRating</code> hợp lệ.</span></li>
+          <li><span class="check-dot" aria-hidden="true">&#10003;</span><span>Khi cửa hàng đổi sang một giao diện (theme) mới, chỉ cần dán lại 2 đoạn mã trên vào giao diện mới.</span></li>
+        </ul>
+      </section>
+
+      <!-- Step 3 -->
+      <section class="card" id="buoc-3">
+        <div class="section-head">
+          <span class="step-badge">Bước 3</span>
+          <h2>Cấu hình giao diện &amp; quản lý vận hành</h2>
+        </div>
+        <p>Sau khi gắn xong giao diện, bạn thao tác mọi tính năng ngay trong trang quản trị F1GENZ Review nhúng bên trong Sapo Admin:</p>
+
+        <div class="feature-grid">
+          <div class="feature-item">
+            <strong>Kiểm duyệt &amp; Phản hồi đánh giá</strong>
+            <p>Chọn duyệt tay hoặc tự động duyệt; ghim đánh giá hay lên đầu, lọc theo số sao/trạng thái/chưa phản hồi, chống spam bằng từ khoá cấm. Khách gửi kèm tối đa 5 tệp (ảnh JPG/PNG/WebP tối đa 5 MB, video MP4 tối đa 2 MB hoặc link YouTube/Vimeo).</p>
+          </div>
+          <div class="feature-item">
+            <strong>Hỏi đáp sản phẩm (Q&amp;A)</strong>
+            <p>Khách đặt câu hỏi trước khi mua ngay trên trang sản phẩm; shop trả lời công khai để người mua sau đọc được ngay, giảm tải câu hỏi lặp lại cho đội CSKH.</p>
+          </div>
+          <div class="feature-item">
+            <strong>Tuỳ chỉnh giao diện trực quan</strong>
+            <p>Chỉnh màu chủ đạo, biểu tượng sao, bố cục Danh sách / Lưới / Xếp gạch, ẩn hiện trường trong form gửi và xem trước ngay lập tức. Hệ thống tự cảnh báo nếu màu nút khó đọc.</p>
+          </div>
+          <div class="feature-item">
+            <strong>Nhập / Xuất dữ liệu CSV &amp; JSON</strong>
+            <p>Chuyển đánh giá và hỏi đáp cũ từ nơi khác sang nhanh chóng (tối đa 2.000 dòng mỗi lần nhập, có chế độ chạy thử kiểm tra lỗi trước khi ghi thật) hoặc xuất Excel/JSON để sao lưu.</p>
+          </div>
+          <div class="feature-item">
+            <strong>Email xin đánh giá sau giao hàng</strong>
+            <p>Tự động gửi email mời khách đánh giá (kèm mã ưu đãi nếu muốn) khi đơn hàng giao thành công, dùng chính máy chủ gửi mail (SMTP / Resend / SendGrid) của cửa hàng và tự chống gửi trùng.</p>
+          </div>
+          <div class="feature-item">
+            <strong>Popup bằng chứng xã hội &amp; Tóm tắt AI</strong>
+            <p>Bật popup thông báo nhỏ gọn ở góc trái dưới trang sản phẩm (tự che tên riêng của khách), thanh đánh giá nổi bật dạng trượt ngang và tóm tắt ý chính đánh giá bằng AI ngay trong mục Cấu hình.</p>
+          </div>
+        </div>
+
+        <h3>Hình ảnh giao diện thực tế</h3>
+        <div class="shot-grid">
+          <figure class="shot-card">
+            <img src="/huong-dan/img/widget-trang-san-pham.png" alt="Khu vực đánh giá hiển thị trên trang sản phẩm Sapo" width="1600" height="910" loading="lazy" />
+            <figcaption><strong>Storefront:</strong> Widget đánh giá có ảnh, biểu đồ phân bố 5 mức sao và bộ lọc trên trang sản phẩm.</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="/huong-dan/img/tong-quan-admin.png" alt="Màn hình Tổng quan trong quản trị F1GENZ Review" width="1600" height="910" loading="lazy" />
+            <figcaption><strong>Tổng quan:</strong> Theo dõi tổng đánh giá, điểm trung bình, xu hướng 14 ngày và việc cần xử lý.</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="/huong-dan/img/duyet-phan-hoi.png" alt="Màn hình duyệt và phản hồi đánh giá" width="1600" height="910" loading="lazy" />
+            <figcaption><strong>Kiểm duyệt &amp; Phản hồi:</strong> Lọc trạng thái, duyệt nhanh và trả lời công khai cho từng nhận xét.</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="/huong-dan/img/tuy-chinh-giao-dien.png" alt="Màn hình tuỳ chỉnh giao diện kèm xem trước trực tiếp" width="1600" height="910" loading="lazy" />
+            <figcaption><strong>Cấu hình giao diện:</strong> Đổi màu, bố cục, biểu tượng sao và xem trước ngay trước khi lưu.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="card" id="faq">
+        <div class="section-head">
+          <span class="step-badge">FAQ</span>
+          <h2>Câu hỏi thường gặp</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Tôi không biết chỉnh mã HTML/CSS của giao diện Sapo thì sao?</summary>
+            <div class="faq-body">
+              Bạn không cần tự sửa mã. Sau khi cài ứng dụng, chỉ cần nhắn tên miền cửa hàng qua Zalo hoặc Email ở mục <a href="#ho-tro">Hỗ trợ miễn phí</a> bên dưới, đội ngũ kỹ thuật F1GENZ sẽ kiểm tra giao diện và dán giúp bạn 2 đoạn mã chuẩn vị trí hoàn toàn miễn phí.
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Đánh giá đã gửi nhưng chưa hiện ngoài trang sản phẩm?</summary>
+            <div class="faq-body">
+              Hãy kiểm tra 3 điểm: (1) Đánh giá đang ở trạng thái <strong>Đã duyệt</strong> (nếu bạn đang bật duyệt tay, hãy vào mục <em>Đánh giá</em> để bấm duyệt); (2) Thuộc tính <code class="inline">storeDomain</code> trong thẻ <code class="inline">&lt;f1genz-reviews&gt;</code> phải là tên miền gốc dạng <code class="inline">ten-cua-hang.mysapo.net</code> (không dùng tên miền riêng); (3) Cửa hàng đã cấp đủ quyền cài đặt để Script Tag loader tự kích hoạt.
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Nhãn "Đã mua hàng" hoạt động như thế nào?</summary>
+            <div class="faq-body">
+              Khi khách gửi đánh giá, hệ thống tự đối chiếu email hoặc số điện thoại (được mã hoá một chiều) với dữ liệu đơn hàng của cửa hàng để gắn nhãn xác thực <strong>Đã mua hàng</strong>. Lưu ý: nhãn áp dụng cho các đơn hàng phát sinh <strong>sau thời điểm cài đặt ứng dụng</strong>. Nếu bật chế độ chỉ cho khách đã mua mới được đánh giá, hãy giữ nguyên 2 thuộc tính <code class="inline">customer-email</code> và <code class="inline">customer-phone</code> trong đoạn mã ở Bước 2.1.
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Khi nào sao đánh giá xuất hiện trên kết quả tìm kiếm Google?</summary>
+            <div class="faq-body">
+              Ngay khi sản phẩm có ít nhất 1 đánh giá ở trạng thái Đã duyệt và trang sản phẩm đã dán <code class="inline">&lt;f1genz-reviews&gt;</code>, ứng dụng tự xuất dữ liệu có cấu trúc JSON-LD (<code class="inline">Product</code> + <code class="inline">AggregateRating</code>) theo chuẩn Google. Bạn có thể kiểm tra ngay bằng công cụ <strong>Google Rich Results Test</strong>. Thời điểm và việc hiển thị sao trên kết quả tìm kiếm do Google tự thu thập và quyết định.
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Tôi có thể chuyển đánh giá cũ từ nơi khác sang không?</summary>
+            <div class="faq-body">
+              Có. Vào mục <strong>Đánh giá</strong> (hoặc <strong>Hỏi đáp</strong>) trong trang quản trị ứng dụng, chọn <strong>Nhập CSV/JSON</strong>, tải tệp mẫu về điền theo cột sẵn có. Mỗi lần nhập hỗ trợ tối đa <strong>2.000 dòng</strong> và luôn có bước <em>Kiểm tra dữ liệu</em> trước khi ghi thật để tránh sai định dạng.
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Nếu tôi gỡ ứng dụng thì dữ liệu có bị mất không?</summary>
+            <div class="faq-body">
+              Khi gỡ ứng dụng, Sapo tự gỡ Script Tag và ứng dụng lập tức vô hiệu mã truy cập cửa hàng. Dữ liệu đối chiếu đơn hàng sẽ tự động xoá sau 90 ngày nếu bạn không cài lại; các đánh giá, hỏi đáp và ảnh/video khách đã gửi vẫn được giữ nguyên để khôi phục nếu bạn cài lại ứng dụng.
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- Support -->
+      <section class="card support-card" id="ho-tro">
+        <div class="section-head">
+          <span class="step-badge gold">Hỗ trợ 1:1</span>
+          <h2>Hỗ trợ gắn vào giao diện miễn phí &amp; Cửa hàng demo</h2>
+        </div>
+        <p>Đội ngũ kỹ thuật F1GENZ hỗ trợ gắn widget vào giao diện Sapo, kiểm tra dữ liệu sao Google và giải đáp cấu hình cho mọi cửa hàng. Giờ làm việc: <strong>Thứ 2 – Thứ 6 (09:00 – 18:00)</strong> và <strong>Thứ 7 (09:00 – 12:00)</strong>.</p>
+        <div class="support-grid">
+          <a class="support-tile" href="https://zalo.me/f1genz" target="_blank" rel="noopener">
+            <small>Zalo hỗ trợ nhanh</small>
+            <strong>zalo.me/f1genz</strong>
+          </a>
+          <a class="support-tile" href="mailto:support@f1genz.com?subject=H%E1%BB%97%20tr%E1%BB%A3%20g%E1%BA%AFn%20F1GENZ%20Review%20Sapo">
+            <small>Email kỹ thuật</small>
+            <strong>support@f1genz.com</strong>
+          </a>
+          <a class="support-tile" href="https://f1genz-seafoods.mysapo.net" target="_blank" rel="noopener">
+            <small>Cửa hàng demo thực tế</small>
+            <strong>f1genz-seafoods.mysapo.net</strong>
+          </a>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    &copy; F1GENZ Technology &mdash; Ứng dụng <strong>F1GENZ Review - Đánh giá &amp; Hỏi đáp sản phẩm cho Sapo</strong>.
+  </footer>
+
+  <script>
+    (function () {
+      var DEFAULT_DOMAIN = "ten-cua-hang.mysapo.net";
+      var domainInput = document.getElementById("store-domain-input");
+      var resetBtn = document.getElementById("reset-domain-btn");
+      var pdpEl = document.getElementById("code-pdp");
+      var badgeEl = document.getElementById("code-badge");
+
+      function normalizeDomain(val) {
+        var clean = String(val || "").trim().toLowerCase()
+          .replace(/^https?:\/\//, "")
+          .replace(/\/.*$/, "")
+          .replace(/[^a-z0-9.-]/g, "");
+        return clean || DEFAULT_DOMAIN;
+      }
+
+      function renderSnippets() {
+        var d = normalizeDomain(domainInput ? domainInput.value : DEFAULT_DOMAIN);
+        if (pdpEl) {
+          pdpEl.textContent =
+            "<f1genz-reviews\n" +
+            "  product-id=\"{{ product.id }}\"\n" +
+            "  storeDomain=\"" + d + "\"\n" +
+            "  customer-email=\"{{ customer.email | escape }}\"\n" +
+            "  customer-phone=\"{{ customer.phone | escape }}\"\n" +
+            "></f1genz-reviews>";
+        }
+        if (badgeEl) {
+          badgeEl.textContent =
+            "<f1genz-rating-badge\n" +
+            "  product-id=\"{{ product.id }}\"\n" +
+            "  storeDomain=\"" + d + "\"\n" +
+            "></f1genz-rating-badge>";
+        }
+      }
+
+      if (domainInput) {
+        domainInput.addEventListener("input", renderSnippets);
+      }
+      if (resetBtn) {
+        resetBtn.addEventListener("click", function () {
+          domainInput.value = DEFAULT_DOMAIN;
+          renderSnippets();
+        });
+      }
+
+      var copyButtons = document.querySelectorAll("[data-copy-target]");
+      copyButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var targetId = btn.getAttribute("data-copy-target");
+          var target = document.getElementById(targetId);
+          if (!target) return;
+          var text = target.textContent || "";
+          var done = function () {
+            var prev = btn.textContent;
+            btn.textContent = "Đã sao chép";
+            btn.classList.add("copied");
+            setTimeout(function () {
+              btn.textContent = prev;
+              btn.classList.remove("copied");
+            }, 1800);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(function () {
+              var ta = document.createElement("textarea");
+              ta.value = text;
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand("copy");
+              document.body.removeChild(ta);
+              done();
+            });
+          } else {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            done();
+          }
+        });
+      });
+
+      var video = document.getElementById("guide-video");
+      var notice = document.getElementById("video-notice");
+      if (video) {
+        var source = video.querySelector("source");
+        if (source) {
+          source.addEventListener("error", function () {
+            if (notice) notice.style.display = "block";
+          });
+        }
+        video.addEventListener("error", function () {
+          if (notice) notice.style.display = "block";
+        });
+      }
+      document.querySelectorAll("[data-seek]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          if (!video) return;
+          var sec = Number(btn.getAttribute("data-seek") || 0);
+          try {
+            if (video.readyState > 0) {
+              video.currentTime = sec;
+              video.play().catch(function () {});
+            } else {
+              video.load();
+              video.play().catch(function () {});
+            }
+          } catch (e) {}
+        });
+      });
+
+      var tocDetails = document.getElementById("toc-details");
+      if (tocDetails && window.matchMedia("(max-width: 959px)").matches) {
+        tocDetails.removeAttribute("open");
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -200,8 +200,8 @@ export class SapoApiService {
     });
   }
 
-  async getShop(storeDomain: string, accessToken: string): Promise<SapoShop> {
-    const res = await this.fetch(storeDomain, accessToken, '/store.json');
+  async getShop(storeDomain: string, accessToken: string, init: RequestInit = {}): Promise<SapoShop> {
+    const res = await this.fetch(storeDomain, accessToken, '/store.json', init);
     const payload = await res.json() as { store?: SapoShop; shop?: SapoShop };
     const store = payload.store ?? payload.shop;
     if (!store) throw new BadRequestException('Failed to fetch store info');

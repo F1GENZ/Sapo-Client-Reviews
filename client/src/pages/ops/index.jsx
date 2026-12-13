@@ -43,6 +43,7 @@ import {
 import { toast } from "../../common/toast";
 import { getErrorMessage } from "../../common/getErrorMessage";
 import { getStoreDomain } from "../../common/AuthStorage";
+import { BUILD_INFO } from "../../common/BuildInfo";
 import { shopQueryKeys } from "../../common/queryKeys";
 import Link from "../../components/StoreLink";
 
@@ -178,7 +179,6 @@ const ServiceCard = ({ title, state = "ok", icon, description, detail }) => {
 };
 
 const OpsPage = () => {
-  const { token } = theme.useToken();
   const queryClient = useQueryClient();
   const storeDomain = getStoreDomain();
   const [webhookResult, setWebhookResult] = useState(null);
@@ -199,14 +199,14 @@ const OpsPage = () => {
     mutationFn: resyncOpsConfig,
     onSuccess: async (result) => {
       if (result?.ok === false || result?.configError) {
-        toast.error(`Resync config có lỗi: ${result.configError || "không rõ nguyên nhân"}`);
+        toast.error(`Đồng bộ cấu hình có lỗi: ${result.configError || "không rõ nguyên nhân"}`);
       } else {
-        toast.success("Đã đồng bộ lại cấu hình storefront");
+        toast.success("Đã đồng bộ lại cấu hình cửa hàng");
       }
       await invalidate();
     },
     onError: (error) =>
-      toast.error(getErrorMessage(error, "Resync config thất bại")),
+      toast.error(getErrorMessage(error, "Đồng bộ cấu hình thất bại")),
   });
 
   const resyncWebhooks = useMutation({
@@ -221,27 +221,27 @@ const OpsPage = () => {
       await invalidate();
     },
     onError: (error) =>
-      toast.error(getErrorMessage(error, "Resync webhook thất bại")),
+      toast.error(getErrorMessage(error, "Đăng ký lại webhook thất bại")),
   });
 
   const backfillCatalog = useMutation({
     mutationFn: backfillOpsCatalog,
     onSuccess: async (result) => {
       if (result?.ok === false) {
-        toast.error(`Backfill dừng sớm (${result.stopReason || "không rõ"}): đã sync ${result.synced || 0} sản phẩm`);
+        toast.error(`Nạp danh mục dừng sớm (${result.stopReason || "không rõ"}): đã đồng bộ ${result.synced || 0} sản phẩm`);
       } else {
-        toast.success(`Đã sync ${result?.synced || 0} sản phẩm`);
+        toast.success(`Đã đồng bộ ${result?.synced || 0} sản phẩm`);
       }
       await invalidate();
     },
     onError: (error) => {
       const body = error?.response?.data;
       if (body?.code === "backfill_rate_limited") {
-        toast.error(`Backfill vừa chạy, thử lại sau ${body.retryAfterSeconds || 0} giây`);
+        toast.error(`Thao tác nạp danh mục vừa chạy, thử lại sau ${body.retryAfterSeconds || 0} giây`);
       } else if (body?.code === "backfill_in_progress") {
-        toast.error("Backfill đang chạy cho cửa hàng này");
+        toast.error("Đang nạp lại danh mục cho cửa hàng này");
       } else {
-        toast.error(getErrorMessage(error, "Backfill catalog thất bại"));
+        toast.error(getErrorMessage(error, "Nạp lại danh mục thất bại"));
       }
     },
   });
@@ -311,7 +311,11 @@ const OpsPage = () => {
   return (
     <AdminLayout>
       <Breadcrumb
-        items={[{ title: <Link to="/">Tổng quan</Link> }, { title: "Vận hành" }]}
+        items={[
+          { title: <Link to="/">Tổng quan</Link> },
+          { title: <Link to="/settings">Cấu hình</Link> },
+          { title: "Chẩn đoán & Vận hành" },
+        ]}
         style={{ marginBottom: 16 }}
       />
       <Flex
@@ -323,13 +327,16 @@ const OpsPage = () => {
       >
         <div>
           <Title level={4} style={{ margin: 0 }}>
-            Vận hành
+            Chẩn đoán kỹ thuật & Vận hành
           </Title>
           <Text type="secondary">
-            Trạng thái app trên store và các thao tác đồng bộ với Sapo.
+            Trạng thái kết nối với cửa hàng Sapo và các công cụ đồng bộ nâng cao.
           </Text>
         </div>
         <Space wrap>
+          <Text type="secondary" style={{ fontSize: 12 }} title={BUILD_INFO.buildTimeRaw || undefined}>
+            Phiên bản {BUILD_INFO.version} · Bản dựng {BUILD_INFO.buildTime}
+          </Text>
           <Button
             icon={<ReloadOutlined />}
             loading={isFetching}
@@ -416,50 +423,41 @@ const OpsPage = () => {
         ]}
       />
 
-      <Card
-        loading={isLoading}
-        styles={{ body: { padding: 20 } }}
-        style={{
-          border: `1px solid ${token.colorBorderSecondary}`,
-          marginBottom: 16,
-        }}
-      >
-        <div className="f1g-auto-grid">
-          <ServiceCard
-            title="Store"
-            state={data?.status === "active" ? "ok" : data?.status ? "warn" : "neutral"}
-            icon={<ShopOutlined />}
-            description={data?.storeDomain || "Đang kiểm tra"}
-            detail={`Trạng thái: ${statusLabel[data?.status] || data?.status || "chưa rõ"}`}
-          />
-          <ServiceCard
-            title="Webhook"
-            state={
-              webhookFailed > 0
-                ? "error"
-                : webhookProcessed === 0
-                  ? "neutral"
-                  : "ok"
-            }
-            icon={<SafetyCertificateOutlined />}
-            description={webhookStatusLabel[data?.webhookStatus] || "chưa đăng ký"}
-            detail={
-              webhookProcessed === 0 && webhookFailed === 0
-                ? "Chưa nhận webhook nào"
-                : webhookFailed > 0
-                  ? `${webhookFailed} webhook lỗi`
-                  : `${webhookProcessed} webhook đã xử lý`
-            }
-          />
-          <ServiceCard
-            title="Hoạt động gần nhất"
-            state={data?.lastUpdated ? "ok" : "neutral"}
-            icon={<HeartOutlined />}
-            description="Webhook xử lý gần nhất hoặc lần cài đặt cuối"
-            detail={formatTime(data?.lastUpdated)}
-          />
-        </div>
-      </Card>
+      <div className="f1g-auto-grid" style={{ marginBottom: 16 }}>
+        <ServiceCard
+          title="Cửa hàng"
+          state={data?.status === "active" ? "ok" : data?.status ? "warn" : "neutral"}
+          icon={<ShopOutlined />}
+          description={data?.storeDomain || "Đang kiểm tra"}
+          detail={`Trạng thái: ${statusLabel[data?.status] || data?.status || "chưa rõ"}`}
+        />
+        <ServiceCard
+          title="Webhook"
+          state={
+            webhookFailed > 0
+              ? "error"
+              : webhookProcessed === 0
+                ? "neutral"
+                : "ok"
+          }
+          icon={<SafetyCertificateOutlined />}
+          description={webhookStatusLabel[data?.webhookStatus] || "Chưa đăng ký"}
+          detail={
+            webhookProcessed === 0 && webhookFailed === 0
+              ? "Chưa nhận webhook nào"
+              : webhookFailed > 0
+                ? `${webhookFailed} webhook lỗi`
+                : `${webhookProcessed} webhook đã xử lý`
+          }
+        />
+        <ServiceCard
+          title="Hoạt động gần nhất"
+          state={data?.lastUpdated ? "ok" : "neutral"}
+          icon={<HeartOutlined />}
+          description="Webhook xử lý gần nhất hoặc lần cài đặt cuối"
+          detail={formatTime(data?.lastUpdated)}
+        />
+      </div>
 
       <Row gutter={[12, 12]}>
         <Col xs={12} lg={6}>
@@ -498,13 +496,13 @@ const OpsPage = () => {
           type={webhookResult.status === "registered" ? "success" : "warning"}
           showIcon
           style={{ marginTop: 16 }}
-          message="Kết quả resync webhook"
-          description={`Trạng thái: ${webhookResult.status}${webhookResult.error ? ` - ${webhookResult.error}` : ""}`}
+          message="Kết quả đăng ký lại webhook"
+          description={`Trạng thái: ${webhookStatusLabel[webhookResult.status] || webhookResult.status}${webhookResult.error ? ` - ${webhookResult.error}` : ""}`}
         />
       )}
 
       <Card
-        title="Webhook gần đây"
+        title="Sự kiện webhook gần đây"
         style={{ marginTop: 16 }}
         loading={isLoading}
       >
@@ -516,7 +514,7 @@ const OpsPage = () => {
             dataSource={webhookRows}
             columns={[
               {
-                title: "Topic",
+                title: "Sự kiện",
                 dataIndex: "topic",
                 render: (value, row) => (
                   <Tooltip title={row.lastError || row.id}>
@@ -534,10 +532,10 @@ const OpsPage = () => {
                 ),
               },
               {
-                title: "Retry",
+                title: "Số lần thử",
                 dataIndex: "attempts",
                 align: "right",
-                width: 70,
+                width: 96,
               },
               {
                 title: "Cập nhật",

@@ -326,7 +326,7 @@ const ReviewForm = ({ products = [], initialProductId = null, onSuccess }) => {
         <Row gutter={8}>
           <Col span={12}>
             <Flex vertical gap={4}>
-              <Text type="secondary" style={{ fontSize: 11 }}>Trạng thái</Text>
+              <Text type="secondary" style={{ fontSize: 12 }}>Trạng thái</Text>
               <Form.Item name="status" style={{ marginBottom: 0 }}>
                 <Select
                   size="small"
@@ -342,7 +342,7 @@ const ReviewForm = ({ products = [], initialProductId = null, onSuccess }) => {
           </Col>
           <Col span={12}>
             <Flex vertical gap={4}>
-              <Text type="secondary" style={{ fontSize: 11 }}>Ngày đánh giá</Text>
+              <Text type="secondary" style={{ fontSize: 12 }}>Ngày đánh giá</Text>
               <Form.Item name="reviewDate" style={{ marginBottom: 0 }}>
                 <DatePicker
                   size="small"
@@ -388,7 +388,7 @@ const ReviewForm = ({ products = [], initialProductId = null, onSuccess }) => {
                 >
                   {item.type === "video" ? (
                     <Flex align="center" justify="center" style={{ width: "100%", height: "100%", background: "#fafafa" }}>
-                      <Text type="secondary" style={{ fontSize: 11 }}>Video</Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>Video</Text>
                     </Flex>
                   ) : (
                     <img src={item.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
