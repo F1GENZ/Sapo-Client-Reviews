@@ -396,6 +396,20 @@ export class SapoService {
     const featuresUnlocked = entitlement ? entitlement.featuresUnlocked : (install?.featuresUnlocked ?? false);
     const rawPlan = entitlement?.rawPlan ?? 'free';
     const billingEnforcementMode = entitlement?.enforcementMode ?? this.env.BILLING_ENFORCEMENT_MODE;
+    const rawTrialDays = Number(this.env.TRIAL_DAYS ?? 7);
+    const trialDays = Number.isFinite(rawTrialDays) && rawTrialDays >= 0 ? Math.floor(rawTrialDays) : 7;
+    const installedAtMs = installedAt ? Date.parse(installedAt) : NaN;
+    const nowMs = Date.now();
+    const trialEndsAtMs =
+      trialDays > 0 && Number.isFinite(installedAtMs)
+        ? installedAtMs + trialDays * 86_400_000
+        : null;
+    const trialEndsAt = trialEndsAtMs !== null ? new Date(trialEndsAtMs).toISOString() : null;
+    const trialRemainingMs =
+      rawPlan === 'paid' || trialEndsAtMs === null ? 0 : Math.max(0, trialEndsAtMs - nowMs);
+    const trialExpired = Boolean(
+      rawPlan !== 'paid' && trialDays > 0 && trialEndsAtMs !== null && trialEndsAtMs <= nowMs,
+    );
     const billingStatus =
       featuresUnlocked && rawPlan === 'paid'
         ? 'active'
@@ -412,6 +426,10 @@ export class SapoService {
       storefrontUrl,
       installedAt,
       planPriceVnd: DEFAULT_PLAN_PRICE_VND,
+      trialDays,
+      trialEndsAt,
+      trialRemainingMs,
+      trialExpired,
       billingStatus,
       status: install?.status || 'unknown',
       featuresUnlocked,

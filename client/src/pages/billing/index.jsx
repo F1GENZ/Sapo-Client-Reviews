@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -15,16 +16,16 @@ import {
 } from "antd";
 import {
   CheckCircleFilled,
+  ClockCircleOutlined,
   CopyOutlined,
   CreditCardOutlined,
   CustomerServiceOutlined,
   ExportOutlined,
   HomeOutlined,
-  MailOutlined,
-  MessageOutlined,
   ReadOutlined,
   SafetyCertificateOutlined,
   ShopOutlined,
+  WarningOutlined,
 } from "@ant-design/icons";
 import AdminLayout from "../../components/layout/AdminLayout";
 import Link from "../../components/StoreLink";
@@ -32,8 +33,14 @@ import { fetchAppSession } from "../../common/ApiService";
 import { getStoreDomain } from "../../common/AuthStorage";
 import { shopQueryKeys } from "../../common/queryKeys";
 import { toast } from "../../common/toast";
+import {
+  buildSapoAppsBillingUrl,
+  formatCountdownLong,
+  formatTrialDateTime,
+  resolveTrialState,
+} from "../../common/trialCountdown";
 
-const { Title, Text, Paragraph } = Typography;
+const { Title, Text } = Typography;
 
 const PRO_FEATURES = [
   "Hiển thị đánh giá & hỏi đáp sản phẩm (Danh sách, Lưới, Xếp gạch, 2 tab)",
@@ -46,49 +53,44 @@ const PRO_FEATURES = [
   "Nhập / xuất đánh giá & hỏi đáp hàng loạt (CSV/JSON) và hỗ trợ gắn theme miễn phí",
 ];
 
-const formatDateTime = (value) => {
-  if (!value) return "Chưa ghi nhận";
-  const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) return "Chưa ghi nhận";
-  return new Date(parsed).toLocaleString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
-
-const getBillingStatusView = (shopInfo) => {
-  const status =
-    shopInfo?.billingStatus ||
-    (shopInfo?.featuresUnlocked === false
-      ? "inactive"
-      : shopInfo?.rawPlan === "paid"
-        ? "active"
-        : "shadow_active");
-
-  if (status === "active") {
+const getBillingStatusView = (shopInfo, trial) => {
+  if (trial.isPaid) {
     return {
-      status,
+      status: "active",
       tagColor: "success",
       tagLabel: "Đã kích hoạt",
       summary: "Gói F1GENZ Review Pro đang hoạt động đầy đủ tính năng trên cửa hàng của bạn.",
     };
   }
-  if (status === "inactive") {
+  if (trial.isExpired) {
     return {
-      status,
+      status: "trial_expired",
+      tagColor: "error",
+      tagLabel: "Hết hạn dùng thử",
+      summary: `Thời hạn dùng thử ${trial.trialDays} ngày đã kết thúc lúc ${formatTrialDateTime(trial.trialEndsAtMs)}. Vui lòng thanh toán gói dịch vụ trên Sapo Admin để tiếp tục sử dụng.`,
+    };
+  }
+  if (trial.isActiveTrial) {
+    return {
+      status: "trial_active",
+      tagColor: trial.isUrgent ? "warning" : "processing",
+      tagLabel: `Đang dùng thử ${trial.trialDays} ngày`,
+      summary: `Cửa hàng đang sử dụng miễn phí toàn bộ tính năng trong ${trial.trialDays} ngày dùng thử (hết hạn lúc ${formatTrialDateTime(trial.trialEndsAtMs)}).`,
+    };
+  }
+  if (shopInfo?.featuresUnlocked === false || shopInfo?.billingStatus === "inactive") {
+    return {
+      status: "inactive",
       tagColor: "warning",
       tagLabel: "Chưa kích hoạt",
-      summary: "Vui lòng hoàn tất thanh toán hoặc liên hệ đội ngũ F1GENZ để kích hoạt đầy đủ tính năng Pro.",
+      summary: "Vui lòng hoàn tất thanh toán trên Sapo Admin để kích hoạt đầy đủ tính năng Pro.",
     };
   }
   return {
     status: "shadow_active",
     tagColor: "processing",
-    tagLabel: "Đang mở đầy đủ tính năng",
-    summary: "Cửa hàng đang sử dụng đầy đủ tính năng trong giai đoạn kết nối cổng thanh toán đối tác Sapo.",
+    tagLabel: "Đang hoạt động",
+    summary: "Cửa hàng đang sử dụng đầy đủ tính năng F1GENZ Review Pro.",
   };
 };
 
@@ -101,18 +103,22 @@ const BillingPage = () => {
     enabled: !!storeDomain,
   });
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const trial = useMemo(() => resolveTrialState(shopInfo, nowMs), [shopInfo, nowMs]);
+
+  useEffect(() => {
+    if (!trial.isActiveTrial) return undefined;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [trial.isActiveTrial]);
+
   const domain = shopInfo?.storeDomain || storeDomain || "";
   const primaryDomain = shopInfo?.primaryDomain || shopInfo?.shopDomain || domain;
   const shopName = shopInfo?.shopName || primaryDomain || domain || "Cửa hàng Sapo";
+  const sapoAppsBillingUrl = buildSapoAppsBillingUrl(domain);
   const priceVnd = Number(shopInfo?.planPriceVnd || 119000);
   const priceFormatted = `${priceVnd.toLocaleString("vi-VN")}đ`;
-  const statusView = getBillingStatusView(shopInfo);
-
-  const mailSubject = encodeURIComponent(`[F1GENZ Review Sapo] Kích hoạt gói Pro - ${domain || shopName}`);
-  const mailBody = encodeURIComponent(
-    `Xin chào F1GENZ,\n\nTôi muốn kích hoạt / hỗ trợ thanh toán gói F1GENZ Review Pro (${priceFormatted}/tháng) cho cửa hàng Sapo:\n- Tên cửa hàng: ${shopName}\n- Tên miền Sapo: ${domain || "(chưa rõ)"}\n\nCảm ơn đội ngũ hỗ trợ.`,
-  );
-  const mailHref = `mailto:support@f1genz.com?subject=${mailSubject}&body=${mailBody}`;
+  const statusView = getBillingStatusView(shopInfo, trial);
 
   const handleCopyDomain = async () => {
     if (!domain) return;
@@ -140,7 +146,7 @@ const BillingPage = () => {
             Gói dịch vụ & Thanh toán
           </Title>
           <Text type="secondary" style={{ fontSize: 13 }}>
-            Quản lý gói sử dụng F1GENZ Review và trạng thái kích hoạt cho cửa hàng Sapo của bạn.
+            Quản lý thời hạn dùng thử và gói sử dụng F1GENZ Review cho cửa hàng Sapo của bạn.
           </Text>
         </div>
         <Button
@@ -166,9 +172,16 @@ const BillingPage = () => {
             >
               <Flex justify="space-between" align="flex-start" gap={12} wrap="wrap">
                 <div>
-                  <Tag color="blue" icon={<CreditCardOutlined />} style={{ marginBottom: 8 }}>
-                    Gói trọn bộ cho Sapo
-                  </Tag>
+                  <Space size={6} wrap style={{ marginBottom: 8 }}>
+                    <Tag color="blue" icon={<CreditCardOutlined />} style={{ margin: 0 }}>
+                      Gói trọn bộ cho Sapo
+                    </Tag>
+                    {trial.trialDays > 0 ? (
+                      <Tag color="green" icon={<ClockCircleOutlined />} style={{ margin: 0 }}>
+                        Dùng thử miễn phí {trial.trialDays} ngày
+                      </Tag>
+                    ) : null}
+                  </Space>
                   <Title level={4} style={{ margin: 0 }}>
                     F1GENZ Review Pro
                   </Title>
@@ -246,8 +259,41 @@ const BillingPage = () => {
                   ) : null}
                   <Flex justify="space-between" gap={12}>
                     <Text type="secondary" style={{ fontSize: 13 }}>Ngày cài đặt</Text>
-                    <Text style={{ fontSize: 13 }}>{formatDateTime(shopInfo?.installedAt)}</Text>
+                    <Text style={{ fontSize: 13 }}>{formatTrialDateTime(shopInfo?.installedAt)}</Text>
                   </Flex>
+                  {trial.hasTrialWindow ? (
+                    <>
+                      <Flex justify="space-between" gap={12}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>Thời hạn dùng thử</Text>
+                        <Text strong style={{ fontSize: 13 }}>{trial.trialDays} ngày</Text>
+                      </Flex>
+                      <Flex justify="space-between" gap={12}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>Hết hạn dùng thử</Text>
+                        <Text style={{ fontSize: 13 }}>{formatTrialDateTime(trial.trialEndsAtMs)}</Text>
+                      </Flex>
+                      <Flex justify="space-between" align="center" gap={12}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>Đếm ngược hết hạn</Text>
+                        {trial.isExpired ? (
+                          <Tag color="error" icon={<WarningOutlined />} style={{ margin: 0 }}>
+                            Đã hết hạn dùng thử
+                          </Tag>
+                        ) : (
+                          <Text
+                            strong
+                            data-trial-countdown="true"
+                            style={{
+                              fontSize: 13,
+                              color: trial.isUrgent ? "#b45309" : "#1d4ed8",
+                              fontVariantNumeric: "tabular-nums",
+                              textAlign: "right",
+                            }}
+                          >
+                            {formatCountdownLong(trial.remainingMs)}
+                          </Text>
+                        )}
+                      </Flex>
+                    </>
+                  ) : null}
                 </Flex>
 
                 <Divider style={{ margin: "14px 0" }} />
@@ -266,39 +312,53 @@ const BillingPage = () => {
                   <Text strong style={{ fontSize: 15 }}>Thanh toán & Kích hoạt gói</Text>
                 </Flex>
 
-                <Alert
-                  type="info"
-                  showIcon
-                  style={{ marginBottom: 14 }}
-                  message="Kết nối thanh toán đối tác Sapo"
-                  description="Hệ thống đang hoàn tất đồng bộ cổng thanh toán tự động với đối tác Sapo. Trong thời gian này, cửa hàng có thể trải nghiệm ngay hoặc liên hệ F1GENZ để xác nhận kích hoạt gói và xuất hóa đơn nhanh."
-                />
-
-                <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 14 }}>
-                  Khi liên hệ kích hoạt, vui lòng cung cấp tên miền <Text strong>{domain || "ten-cua-hang.mysapo.net"}</Text> để đội ngũ đối soát và kích hoạt trong vài phút.
-                </Paragraph>
+                {trial.isExpired ? (
+                  <Alert
+                    type="error"
+                    showIcon
+                    style={{ marginBottom: 14 }}
+                    message={`Đã hết hạn dùng thử ${trial.trialDays} ngày`}
+                    description={`Thời hạn dùng thử đã kết thúc lúc ${formatTrialDateTime(trial.trialEndsAtMs)}. Vui lòng mở Sapo Admin → Ứng dụng → chọn F1GENZ Reviews → Thanh toán để gia hạn gói Pro (${priceFormatted}/tháng).`}
+                  />
+                ) : trial.isActiveTrial ? (
+                  <Alert
+                    type={trial.isUrgent ? "warning" : "info"}
+                    showIcon
+                    style={{ marginBottom: 14 }}
+                    message={`Đang dùng thử miễn phí ${trial.trialDays} ngày · Còn ${formatCountdownLong(trial.remainingMs)}`}
+                    description={`Cửa hàng được trải nghiệm đầy đủ tính năng đến ${formatTrialDateTime(trial.trialEndsAtMs)}. Khi muốn thanh toán hoặc gia hạn gói Pro (${priceFormatted}/tháng), truy cập Sapo Admin → Ứng dụng → chọn F1GENZ Reviews → Thanh toán.`}
+                  />
+                ) : (
+                  <Alert
+                    type={trial.isPaid ? "success" : "info"}
+                    showIcon
+                    style={{ marginBottom: 14 }}
+                    message={trial.isPaid ? "Gói Pro đang hoạt động" : "Thanh toán qua Sapo App Store"}
+                    description={
+                      trial.isPaid
+                        ? "Gói F1GENZ Review Pro đã được kích hoạt cho cửa hàng của bạn."
+                        : `Quản lý thanh toán và gia hạn gói F1GENZ Review Pro (${priceFormatted}/tháng) trực tiếp tại Sapo Admin → Ứng dụng.`
+                    }
+                  />
+                )}
 
                 <Space direction="vertical" size={10} style={{ width: "100%" }}>
-                  <Button
-                    type="primary"
-                    block
-                    icon={<MessageOutlined />}
-                    href="https://zalo.me/f1genz"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Liên hệ kích hoạt qua Zalo OA <ExportOutlined />
-                  </Button>
-                  <Button
-                    block
-                    icon={<MailOutlined />}
-                    href={mailHref}
-                  >
-                    Gửi yêu cầu kích hoạt qua Email
-                  </Button>
-                  <Link to="/contact" style={{ display: "block" }}>
+                  {sapoAppsBillingUrl && !trial.isPaid ? (
+                    <Button
+                      type="primary"
+                      danger={trial.isExpired}
+                      block
+                      icon={<CreditCardOutlined />}
+                      href={sapoAppsBillingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Thanh toán tại Ứng dụng Sapo <ExportOutlined />
+                    </Button>
+                  ) : null}
+                  <Link to="/guide" style={{ display: "block" }}>
                     <Button block type="default" icon={<CustomerServiceOutlined />}>
-                      Xem đầy đủ kênh hỗ trợ
+                      Hướng dẫn & Hỗ trợ
                     </Button>
                   </Link>
                 </Space>

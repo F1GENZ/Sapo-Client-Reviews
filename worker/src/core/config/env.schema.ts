@@ -63,6 +63,7 @@ export type AppEnv = {
 
   AI_MODEL: string;
   BILLING_ENFORCEMENT_MODE: BillingEnforcementMode;
+  TRIAL_DAYS: number;
   MANUAL_PLAN_GRANTS: ManualPlanGrant[];
 };
 
@@ -208,6 +209,7 @@ export const loadEnv = (env: RawEnv = process.env): AppEnv => {
 
     AI_MODEL: trim(env.AI_MODEL) || '@cf/meta/llama-3.1-8b-instruct-fast',
     BILLING_ENFORCEMENT_MODE: parseBillingEnforcementMode(trim(env.BILLING_ENFORCEMENT_MODE)),
+    TRIAL_DAYS: parseInteger(trim(env.TRIAL_DAYS), 'TRIAL_DAYS', errors, 7, { min: 0, max: 365 }),
     MANUAL_PLAN_GRANTS: parseManualPlanGrants(trim(env.MANUAL_PLAN_GRANTS)),
 
     SAPO_CLIENT_ID: trim(env.SAPO_CLIENT_ID),

@@ -229,11 +229,11 @@ const GuidePage = () => (
             <Text strong>Cần đội ngũ F1GENZ hỗ trợ gắn miễn phí?</Text>
           </Flex>
           <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 12 }}>
-            Nếu bạn không rành chỉnh sửa file giao diện <Text code>.bwt</Text>, hãy nhắn Zalo OA hoặc gửi email kèm tên miền cửa hàng — kỹ thuật F1GENZ sẽ gắn giúp miễn phí.
+            Nếu bạn không rành chỉnh sửa file giao diện <Text code>.bwt</Text>, hãy nhắn Zalo hoặc gửi email kèm tên miền cửa hàng — kỹ thuật F1GENZ sẽ gắn giúp miễn phí.
           </Paragraph>
           <Space wrap size={8}>
-            <Button type="primary" href="https://zalo.me/f1genz" target="_blank" rel="noopener noreferrer">
-              Nhắn Zalo OA
+            <Button type="primary" href="https://zalo.me/0345641195" target="_blank" rel="noopener noreferrer">
+              Nhắn Zalo hỗ trợ
             </Button>
             <Link to="/contact">
               <Button>Xem thông tin liên hệ</Button>

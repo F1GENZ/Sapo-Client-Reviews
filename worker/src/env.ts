@@ -58,6 +58,7 @@ export interface WorkerEnv {
   BUILD_SHA?: string;
   AI_MODEL?: string;
   BILLING_ENFORCEMENT_MODE?: string;
+  TRIAL_DAYS?: string;
   MANUAL_PLAN_GRANTS?: string;
 }
 
@@ -128,6 +129,10 @@ export const buildAppEnv = (raw: WorkerEnv): AppEnv => {
 
     AI_MODEL: String(raw.AI_MODEL ?? '@cf/meta/llama-3.1-8b-instruct-fast'),
     BILLING_ENFORCEMENT_MODE: parseBillingEnforcementMode(raw.BILLING_ENFORCEMENT_MODE),
+    TRIAL_DAYS: (() => {
+      const parsed = Number.parseInt(String(raw.TRIAL_DAYS ?? '7').trim(), 10);
+      return Number.isFinite(parsed) && parsed >= 0 && parsed <= 365 ? parsed : 7;
+    })(),
     MANUAL_PLAN_GRANTS: parseManualPlanGrants(raw.MANUAL_PLAN_GRANTS),
   };
 };

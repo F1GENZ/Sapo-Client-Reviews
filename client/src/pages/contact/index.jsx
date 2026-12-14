@@ -31,9 +31,9 @@ const contacts = [
   },
   {
     icon: <MessageOutlined style={{ color: "#0284c7", fontSize: 18 }} />,
-    label: "Zalo OA",
-    value: "F1GENZ Support",
-    href: "https://zalo.me/f1genz",
+    label: "Zalo hỗ trợ",
+    value: "0345 641 195",
+    href: "https://zalo.me/0345641195",
   },
   {
     icon: <GlobalOutlined style={{ color: "#13c2c2", fontSize: 18 }} />,

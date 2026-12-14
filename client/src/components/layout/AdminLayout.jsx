@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ConfigProvider, Layout, Menu, Typography, Button } from "antd";
+import { Alert, ConfigProvider, Layout, Menu, Space, Typography, Button } from "antd";
 import {
   ApiOutlined,
+  ClockCircleOutlined,
   HomeOutlined,
   StarOutlined,
   QuestionCircleOutlined,
@@ -15,6 +16,7 @@ import {
   CloseOutlined,
   ExportOutlined,
   ReadOutlined,
+  WarningOutlined,
 } from "@ant-design/icons";
 import { fetchAppSession } from "../../common/ApiService";
 import { getStoreDomain } from "../../common/AuthStorage";
@@ -22,6 +24,12 @@ import { INTEGRATIONS_HIDDEN } from "../../common/featureFlags";
 import { APP_ANTD_THEME } from "../../common/antdTheme";
 import { shopQueryKeys } from "../../common/queryKeys";
 import { ToastProvider } from "../../common/toast";
+import {
+  buildSapoAppsBillingUrl,
+  formatCountdownCompact,
+  formatTrialDateTime,
+  resolveTrialState,
+} from "../../common/trialCountdown";
 import { useStoreNavigate } from "../../hooks/useStoreRoute";
 import Link from "../StoreLink";
 
@@ -68,7 +76,7 @@ const formatPriceVnd = (value) => {
   return `${numeric.toLocaleString("vi-VN")}đ/tháng`;
 };
 
-const resolvePlanMeta = (shopInfo) => {
+const resolvePlanMeta = (shopInfo, trial) => {
   const priceText = formatPriceVnd(shopInfo?.planPriceVnd);
   const billingStatus =
     shopInfo?.billingStatus ||
@@ -78,7 +86,7 @@ const resolvePlanMeta = (shopInfo) => {
         ? "active"
         : "shadow_active");
 
-  if (billingStatus === "active") {
+  if (trial?.isPaid || billingStatus === "active") {
     return {
       status: "active",
       badgeText: "Gói Pro · Đang hoạt động",
@@ -88,6 +96,34 @@ const resolvePlanMeta = (shopInfo) => {
       color: "#047857",
       siderBg: "rgba(16, 185, 129, 0.16)",
       siderColor: "#6ee7b7",
+      icon: "card",
+    };
+  }
+  if (trial?.isExpired) {
+    return {
+      status: "trial_expired",
+      badgeText: `Hết hạn dùng thử ${trial.trialDays} ngày · Gia hạn`,
+      shortText: "Hết hạn dùng thử",
+      bg: "#fef2f2",
+      border: "#fecaca",
+      color: "#b91c1c",
+      siderBg: "rgba(239, 68, 68, 0.22)",
+      siderColor: "#fca5a5",
+      icon: "warning",
+    };
+  }
+  if (trial?.isActiveTrial) {
+    const countdown = formatCountdownCompact(trial.remainingMs);
+    return {
+      status: "trial_active",
+      badgeText: `Dùng thử ${trial.trialDays} ngày · ${countdown}`,
+      shortText: `Dùng thử · ${countdown}`,
+      bg: trial.isUrgent ? "#fffbeb" : "#eff6ff",
+      border: trial.isUrgent ? "#fde68a" : "#bfdbfe",
+      color: trial.isUrgent ? "#b45309" : "#1d4ed8",
+      siderBg: trial.isUrgent ? "rgba(245, 158, 11, 0.20)" : "rgba(59, 130, 246, 0.18)",
+      siderColor: trial.isUrgent ? "#fcd34d" : "#93c5fd",
+      icon: "clock",
     };
   }
   if (billingStatus === "inactive") {
@@ -100,6 +136,7 @@ const resolvePlanMeta = (shopInfo) => {
       color: "#b45309",
       siderBg: "rgba(245, 158, 11, 0.18)",
       siderColor: "#fcd34d",
+      icon: "card",
     };
   }
   return {
@@ -111,6 +148,7 @@ const resolvePlanMeta = (shopInfo) => {
     color: "#1d4ed8",
     siderBg: "rgba(59, 130, 246, 0.18)",
     siderColor: "#93c5fd",
+    icon: "card",
   };
 };
 
@@ -148,12 +186,22 @@ const AdminLayoutContent = ({ children }) => {
     enabled: !!storeDomain,
   });
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const trial = useMemo(() => resolveTrialState(shopInfo, nowMs), [shopInfo, nowMs]);
+
+  useEffect(() => {
+    if (!trial.isActiveTrial) return undefined;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [trial.isActiveTrial]);
+
   const storeCtx = useMemo(() => {
     const domain = shopInfo?.storeDomain || storeDomain || "";
     const primaryDomain = shopInfo?.primaryDomain || shopInfo?.shopDomain || domain;
     const shopName = shopInfo?.shopName || primaryDomain || domain || "Cửa hàng Sapo";
     const storefrontUrl = shopInfo?.storefrontUrl || (primaryDomain ? `https://${primaryDomain}` : "");
     const sapoAdminUrl = shopInfo?.sapoAdminUrl || (domain ? `https://${domain}/admin` : "");
+    const sapoAppsBillingUrl = buildSapoAppsBillingUrl(domain);
     const showSecondaryDomain = Boolean(
       primaryDomain && shopName && shopName.toLowerCase() !== primaryDomain.toLowerCase(),
     );
@@ -163,10 +211,11 @@ const AdminLayoutContent = ({ children }) => {
       shopName,
       storefrontUrl,
       sapoAdminUrl,
+      sapoAppsBillingUrl,
       showSecondaryDomain,
-      plan: resolvePlanMeta(shopInfo),
+      plan: resolvePlanMeta(shopInfo, trial),
     };
-  }, [shopInfo, storeDomain]);
+  }, [shopInfo, storeDomain, trial]);
 
   const selectedKey = useMemo(() => {
     const path = location.pathname || "/";
@@ -369,7 +418,13 @@ const AdminLayoutContent = ({ children }) => {
               color: storeCtx.plan.siderColor,
             }}
           >
-            <CreditCardOutlined />
+            {storeCtx.plan.icon === "warning" ? (
+              <WarningOutlined />
+            ) : storeCtx.plan.icon === "clock" ? (
+              <ClockCircleOutlined />
+            ) : (
+              <CreditCardOutlined />
+            )}
             <span>{storeCtx.plan.shortText}</span>
           </Link>
         </div>
@@ -419,7 +474,13 @@ const AdminLayoutContent = ({ children }) => {
                   color: storeCtx.plan.color,
                 }}
               >
-                <CreditCardOutlined />
+                {storeCtx.plan.icon === "warning" ? (
+                  <WarningOutlined />
+                ) : storeCtx.plan.icon === "clock" ? (
+                  <ClockCircleOutlined />
+                ) : (
+                  <CreditCardOutlined />
+                )}
                 <span>{storeCtx.plan.badgeText}</span>
               </Link>
 
@@ -476,6 +537,58 @@ const AdminLayoutContent = ({ children }) => {
               margin: "0 auto",
             }}
           >
+            {trial.isExpired ? (
+              <Alert
+                type="error"
+                showIcon
+                data-banner="trial-expired"
+                style={{ marginBottom: 16, borderRadius: 10 }}
+                message={`Thời hạn dùng thử ${trial.trialDays} ngày đã hết hạn`}
+                description={`Giai đoạn dùng thử của cửa hàng ${storeCtx.shopName} đã kết thúc lúc ${formatTrialDateTime(trial.trialEndsAtMs)}. Vui lòng vào Sapo Admin → Ứng dụng → Thanh toán để hoàn tất gói F1GENZ Review Pro (${formatPriceVnd(shopInfo?.planPriceVnd)}) và tiếp tục sử dụng không gián đoạn.`}
+                action={
+                  <Space wrap size={8}>
+                    {storeCtx.sapoAppsBillingUrl ? (
+                      <Button
+                        type="primary"
+                        danger
+                        size="small"
+                        href={storeCtx.sapoAppsBillingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Thanh toán trên Sapo <ExportOutlined />
+                      </Button>
+                    ) : null}
+                    {location.pathname !== "/billing" ? (
+                      <Link to="/billing">
+                        <Button size="small">Xem gói dịch vụ</Button>
+                      </Link>
+                    ) : null}
+                  </Space>
+                }
+              />
+            ) : trial.isActiveTrial && trial.isUrgent ? (
+              <Alert
+                type="warning"
+                showIcon
+                data-banner="trial-ending-soon"
+                style={{ marginBottom: 16, borderRadius: 10 }}
+                message={`Thời hạn dùng thử ${trial.trialDays} ngày sắp kết thúc (${formatCountdownCompact(trial.remainingMs)})`}
+                description={`Giai đoạn dùng thử sẽ kết thúc lúc ${formatTrialDateTime(trial.trialEndsAtMs)}. Bạn có thể thanh toán trước tại Sapo Admin → Ứng dụng → Thanh toán để không bị gián đoạn.`}
+                action={
+                  storeCtx.sapoAppsBillingUrl ? (
+                    <Button
+                      size="small"
+                      href={storeCtx.sapoAppsBillingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Mở Ứng dụng Sapo <ExportOutlined />
+                    </Button>
+                  ) : null
+                }
+              />
+            ) : null}
             {children}
           </div>
         </Content>

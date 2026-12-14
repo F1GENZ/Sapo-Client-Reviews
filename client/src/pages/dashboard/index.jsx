@@ -665,7 +665,7 @@ const DashboardPage = () => {
                         </Link>
                         <Button
                           icon={<CustomerServiceOutlined />}
-                          href="https://zalo.me/f1genz"
+                          href="https://zalo.me/0345641195"
                           target="_blank"
                           rel="noopener noreferrer"
                         >

@@ -420,7 +420,66 @@ describe('SapoService storeProfile persistence & GET /api/app/session contract',
       featuresUnlocked: true,
       rawPlan: 'paid',
       plan: 'paid',
+      trialDays: 7,
+      trialExpired: false,
+      trialRemainingMs: 0,
     });
+  });
+
+  it('computes 7-day trial window, remaining countdown, and expiration state from installedAt', async () => {
+    const DAY_MS = 86_400_000;
+    const recentInstalledAt = new Date(Date.now() - 2 * DAY_MS);
+    const activeTrialPrisma = makeFakePrisma({
+      id: 'inst_trial_active',
+      shopId: 'shop_1',
+      storeDomain: STORE_DOMAIN,
+      status: 'active',
+      featuresUnlocked: true,
+      createdAt: recentInstalledAt,
+      installedAt: recentInstalledAt,
+      metadata: {
+        [STORE_PROFILE_METADATA_KEY]: {
+          name: 'Shop Đang Dùng Thử',
+          primaryDomain: PRIMARY_DOMAIN,
+        },
+      },
+    });
+    const { service: activeSvc } = buildSapoService({
+      env: makeEnv({ TRIAL_DAYS: 7 }),
+      prisma: activeTrialPrisma,
+    });
+    const activeProbe = await activeSvc.getSessionProbe(STORE_DOMAIN);
+    expect(activeProbe.trialDays).toBe(7);
+    expect(activeProbe.trialExpired).toBe(false);
+    expect(activeProbe.trialEndsAt).toBe(new Date(recentInstalledAt.getTime() + 7 * DAY_MS).toISOString());
+    expect(Number(activeProbe.trialRemainingMs)).toBeGreaterThan(4 * DAY_MS);
+    expect(Number(activeProbe.trialRemainingMs)).toBeLessThanOrEqual(5 * DAY_MS);
+
+    const oldInstalledAt = new Date(Date.now() - 10 * DAY_MS);
+    const expiredTrialPrisma = makeFakePrisma({
+      id: 'inst_trial_expired',
+      shopId: 'shop_1',
+      storeDomain: STORE_DOMAIN,
+      status: 'active',
+      featuresUnlocked: true,
+      createdAt: oldInstalledAt,
+      installedAt: oldInstalledAt,
+      metadata: {
+        [STORE_PROFILE_METADATA_KEY]: {
+          name: 'Shop Hết Hạn Dùng Thử',
+          primaryDomain: PRIMARY_DOMAIN,
+        },
+      },
+    });
+    const { service: expiredSvc } = buildSapoService({
+      env: makeEnv({ TRIAL_DAYS: 7 }),
+      prisma: expiredTrialPrisma,
+    });
+    const expiredProbe = await expiredSvc.getSessionProbe(STORE_DOMAIN);
+    expect(expiredProbe.trialDays).toBe(7);
+    expect(expiredProbe.trialExpired).toBe(true);
+    expect(expiredProbe.trialRemainingMs).toBe(0);
+    expect(expiredProbe.trialEndsAt).toBe(new Date(oldInstalledAt.getTime() + 7 * DAY_MS).toISOString());
   });
 
   it('lazy-fetches getShop once for legacy installs without store_profile and caches it; falls back silently on API failure', async () => {
