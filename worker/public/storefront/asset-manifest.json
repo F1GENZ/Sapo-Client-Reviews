@@ -1,15 +1,15 @@
 {
-  "version": "5373aa4187c0",
+  "version": "213b50acdfbe",
   "js": {
-    "sourceSha256": "986a579b17e5beb0a7a1b795c8c6f630bb94bbbf8fc8a4fba85695f1f22a45ee",
-    "bundleSha256": "afc5738219f6a71175c19c282d6cb3303db9daaf4a000e76fba932b67b3bb5f7",
-    "sourceBytes": 159874,
-    "bundleBytes": 99354,
-    "bundleGzipBytes": 26803
+    "sourceSha256": "d98eab83242b9e064d677c99869ed37b33509d5d48fb778b31401576cd4aa160",
+    "bundleSha256": "4b3ec73c9a05739be827e4b61af2b9244b8f7b7d71a7a4b5af4d357f5c1228cf",
+    "sourceBytes": 179031,
+    "bundleBytes": 108394,
+    "bundleGzipBytes": 29287
   },
   "css": {
-    "sha256": "cea1532ce10b9ea0788c1624ef0f8e978203a726a141164421a592a82c0013a6",
-    "bytes": 39995,
-    "gzipBytes": 6333
+    "sha256": "a3fdc11ab2a31fee1343d6795bee886748d5b61c619cd278722d65949858e2b2",
+    "bytes": 40628,
+    "gzipBytes": 6427
   }
 }

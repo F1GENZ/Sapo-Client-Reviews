@@ -179,6 +179,9 @@
     const style = document.createElement('style');
     style.id = CRITICAL_STYLE_ID;
     style.textContent = [
+      '.f1genz-sapo-review-portal{position:fixed;inset:0;z-index:2147483640;pointer-events:none;isolation:isolate}',
+      '.f1genz-sapo-review-portal[data-f1genz-sapo-review-portal="lightbox"]{z-index:2147483641}',
+      '.f1genz-sapo-review-portal>*{pointer-events:auto}',
       '.f1genz-sapo-review-file-wrap{position:relative;display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
       '.f1genz-sapo-review-file-wrap input[type="file"],',
       '.f1genz-sapo-review-file-wrap input.f1genz-sapo-review-file-input,',
@@ -1076,12 +1079,183 @@
       <button type="button" class="f1genz-sapo-review-pagination__btn" data-action="page-next" aria-label="Trang sau" ${currentPage >= totalPages ? 'disabled' : ''}>Sau</button></nav>`;
   }
 
+  const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
+
+  function captureElementIdentity(element) {
+    return {
+      tag: element.tagName,
+      id: element.id || '',
+      keys: Array.from(element.attributes)
+        .filter((attr) => attr.name.indexOf('data-') === 0)
+        .map((attr) => [attr.name, attr.value]),
+    };
+  }
+
+  function matchesElementIdentity(element, saved) {
+    if (saved.id) return element.id === saved.id;
+    const attrs = Array.from(element.attributes);
+    return saved.keys.every(([name, val]) => attrs.some((attr) => attr.name === name && attr.value === val));
+  }
+
+  function saveFocusWithin(root) {
+    const active = document.activeElement;
+    if (!active || active === document.body || !root || typeof root.contains !== 'function' || !root.contains(active)) return null;
+    const saved = captureElementIdentity(active);
+    if (saved.id || saved.keys.length) {
+      const same = Array.from(root.querySelectorAll(saved.tag.toLowerCase())).filter((node) => matchesElementIdentity(node, saved));
+      saved.nth = Math.max(0, same.indexOf(active));
+    }
+    return saved;
+  }
+
+  function focusDialogRoot(root) {
+    const dialog = root.querySelector('[role="dialog"]');
+    if (!dialog) return false;
+    dialog.setAttribute('tabindex', '-1');
+    dialog.focus({ preventScroll: true });
+    return true;
+  }
+
+  function restoreFocusWithin(root, saved) {
+    if (!saved || (!saved.id && !saved.keys.length)) return false;
+    const matches = Array.from(root.querySelectorAll(saved.tag.toLowerCase())).filter((node) => matchesElementIdentity(node, saved));
+    const target = matches[saved.nth || 0] || matches[0];
+    if (!target || target.disabled || target.hidden) return focusDialogRoot(root);
+    target.focus({ preventScroll: true });
+    return true;
+  }
+
+  function getFocusableElements(root) {
+    return Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+      (node) => !node.hidden && node.getClientRects().length > 0,
+    );
+  }
+
+  function nextFocusTrapTarget(focusables, active, shiftKey) {
+    if (!focusables.length) return null;
+    const index = focusables.indexOf(active);
+    if (index === -1) return focusables[shiftKey ? focusables.length - 1 : 0];
+    if (shiftKey && index === 0) return focusables[focusables.length - 1];
+    if (!shiftKey && index === focusables.length - 1) return focusables[0];
+    return null;
+  }
+
+  function resolveSettledDialogFocus(root, active) {
+    if (active && active !== document.body && root.contains(active) && !active.disabled) return null;
+    return (
+      root.querySelector('[data-action="submit-form"]:not([disabled])') ||
+      root.querySelector('[data-action="close-form"]:not([disabled])') ||
+      getFocusableElements(root)[0] ||
+      root.querySelector('[role="dialog"]')
+    );
+  }
+
+  let portalUidSeq = 0;
+  const activeScrollLocks = new Set();
+  let savedScrollStyle = null;
+
+  function lockScroll(key) {
+    if (typeof document === 'undefined' || !key) return;
+    const wasEmpty = activeScrollLocks.size === 0;
+    activeScrollLocks.add(key);
+    if (!wasEmpty) return;
+    const docEl = document.documentElement;
+    const body = document.body;
+    savedScrollStyle = {
+      docOverflow: docEl && docEl.style ? docEl.style.overflow || '' : '',
+      bodyOverflow: body && body.style ? body.style.overflow || '' : '',
+      bodyPaddingRight: body && body.style ? body.style.paddingRight || '' : '',
+    };
+    const scrollbarWidth = docEl && typeof docEl.clientWidth === 'number' ? Math.max(0, window.innerWidth - docEl.clientWidth) : 0;
+    if (docEl && docEl.style) {
+      docEl.style.overflow = 'hidden';
+      if (typeof docEl.setAttribute === 'function') docEl.setAttribute('data-f1genz-sapo-scroll-locked', '1');
+    }
+    if (body && body.style) {
+      if (scrollbarWidth > 0 && typeof window.getComputedStyle === 'function') {
+        const basePad = Number.parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+        body.style.paddingRight = `${basePad + scrollbarWidth}px`;
+      }
+      body.style.overflow = 'hidden';
+    }
+  }
+
+  function unlockScroll(key) {
+    if (typeof document === 'undefined' || !key) return;
+    if (!activeScrollLocks.delete(key) || activeScrollLocks.size > 0) return;
+    const docEl = document.documentElement;
+    const body = document.body;
+    if (docEl && docEl.style) {
+      if (savedScrollStyle && savedScrollStyle.docOverflow) docEl.style.overflow = savedScrollStyle.docOverflow;
+      else if (typeof docEl.style.removeProperty === 'function') docEl.style.removeProperty('overflow');
+      else docEl.style.overflow = '';
+      if (typeof docEl.removeAttribute === 'function') docEl.removeAttribute('data-f1genz-sapo-scroll-locked');
+    }
+    if (body && body.style) {
+      if (savedScrollStyle && savedScrollStyle.bodyOverflow) body.style.overflow = savedScrollStyle.bodyOverflow;
+      else if (typeof body.style.removeProperty === 'function') body.style.removeProperty('overflow');
+      else body.style.overflow = '';
+      if (savedScrollStyle && savedScrollStyle.bodyPaddingRight) body.style.paddingRight = savedScrollStyle.bodyPaddingRight;
+      else if (typeof body.style.removeProperty === 'function') body.style.removeProperty('padding-right');
+      else body.style.paddingRight = '';
+    }
+    savedScrollStyle = null;
+  }
+
+  function hasFixedContainingBlock(element) {
+    if (!element || typeof window.getComputedStyle !== 'function') return false;
+    const style = window.getComputedStyle(element);
+    if (!style) return false;
+    const willChange = String(style.willChange || '');
+    const contain = String(style.contain || '');
+    return Boolean(
+      (style.transform && style.transform !== 'none') ||
+      (style.filter && style.filter !== 'none') ||
+      (style.backdropFilter && style.backdropFilter !== 'none') ||
+      (style.perspective && style.perspective !== 'none') ||
+      /\b(?:layout|paint|strict|content)\b/.test(contain) ||
+      /\b(?:transform|filter|backdrop-filter|perspective|contain)\b/.test(willChange),
+    );
+  }
+
+  function resolvePortalRoot() {
+    const body = document.body;
+    return body && !hasFixedContainingBlock(body) ? body : document.documentElement || body;
+  }
+
+  function applyThemeVars(target, config) {
+    if (!target || !target.style) return;
+    const radius = normalizeRadius(config.radius);
+    const radiusSm = Math.max(0, Math.round(radius * 0.67));
+    const radiusXs = Math.max(0, Math.round(radius * 0.5));
+
+    target.style.setProperty('--f1genz-sapo-review-accent', config.accentColor || RENDER_DEFAULTS.accentColor);
+    target.style.setProperty('--f1genz-sapo-review-on-accent', readableTextOn(config.accentColor || RENDER_DEFAULTS.accentColor));
+    target.style.setProperty('--f1genz-sapo-review-star-color', config.starColor || RENDER_DEFAULTS.starColor);
+    target.style.setProperty('--f1genz-sapo-review-star-empty', config.starBgColor || RENDER_DEFAULTS.starBgColor);
+    target.style.setProperty('--f1genz-sapo-review-text', config.textColor || RENDER_DEFAULTS.textColor);
+    target.style.setProperty('--f1genz-sapo-review-text-muted', config.mutedColor || RENDER_DEFAULTS.mutedColor);
+    target.style.setProperty('--f1genz-sapo-review-bg', config.bgColor || RENDER_DEFAULTS.bgColor);
+    target.style.setProperty('--f1genz-sapo-review-bg-alt', config.bgAltColor || RENDER_DEFAULTS.bgAltColor);
+    target.style.setProperty('--f1genz-sapo-review-border', config.borderColor || RENDER_DEFAULTS.borderColor);
+    target.style.setProperty('--f1genz-sapo-review-radius', `${radius}px`);
+    target.style.setProperty('--f1genz-sapo-review-radius-sm', `${radiusSm}px`);
+    target.style.setProperty('--f1genz-sapo-review-radius-xs', `${radiusXs}px`);
+    target.style.setProperty('--f1genz-sapo-review-verified', config.verifiedColor || RENDER_DEFAULTS.verifiedColor);
+    target.style.setProperty('--f1genz-sapo-review-reply-bg', config.replyBgColor || RENDER_DEFAULTS.replyBgColor);
+    target.style.setProperty('--f1genz-sapo-review-reply-border', config.replyBorderColor || RENDER_DEFAULTS.replyBorderColor);
+  }
+
   class F1GBaseElement extends HTMLElement {
     constructor() {
       super();
       this.config = { ...FALLBACK_CONFIG };
       this.state = {};
       this._bootPromise = null;
+      this._uid = ++portalUidSeq;
+      this._portals = Object.create(null);
+      this._dialogOpeners = {};
+      this._lastTrigger = null;
     }
 
     get shouldRequireLogin() {
@@ -1112,10 +1286,18 @@
       return !!(String(this.customerEmail).trim() || String(this.customerPhone).trim());
     }
 
+    fieldId(name) {
+      return `f1genz-sapo-review-${this._uid}-${name}`;
+    }
+
     connectedCallback() {
       if (!this._bootPromise) {
         this._bootPromise = this.bootstrap();
       }
+    }
+
+    disconnectedCallback() {
+      this.teardownPortals();
     }
 
     async bootstrap() {
@@ -1137,33 +1319,152 @@
     async initialize() {}
 
     applyTheme(config) {
-      const radius = normalizeRadius(config.radius);
-      const radiusSm = Math.max(0, Math.round(radius * 0.67));
-      const radiusXs = Math.max(0, Math.round(radius * 0.5));
+      applyThemeVars(this, config);
+      Object.keys(this._portals).forEach((slot) => {
+        const portal = this._portals[slot];
+        if (portal) this.syncPortalContext(portal);
+      });
+    }
 
-      this.style.setProperty('--f1genz-sapo-review-accent', config.accentColor || RENDER_DEFAULTS.accentColor);
-      this.style.setProperty('--f1genz-sapo-review-on-accent', readableTextOn(config.accentColor || RENDER_DEFAULTS.accentColor));
-      this.style.setProperty('--f1genz-sapo-review-star-color', config.starColor || RENDER_DEFAULTS.starColor);
-      this.style.setProperty('--f1genz-sapo-review-star-empty', config.starBgColor || RENDER_DEFAULTS.starBgColor);
-      this.style.setProperty('--f1genz-sapo-review-text', config.textColor || RENDER_DEFAULTS.textColor);
-      this.style.setProperty('--f1genz-sapo-review-text-muted', config.mutedColor || RENDER_DEFAULTS.mutedColor);
-      this.style.setProperty('--f1genz-sapo-review-bg', config.bgColor || RENDER_DEFAULTS.bgColor);
-      this.style.setProperty('--f1genz-sapo-review-bg-alt', config.bgAltColor || RENDER_DEFAULTS.bgAltColor);
-      this.style.setProperty('--f1genz-sapo-review-border', config.borderColor || RENDER_DEFAULTS.borderColor);
-      this.style.setProperty('--f1genz-sapo-review-radius', `${radius}px`);
-      this.style.setProperty('--f1genz-sapo-review-radius-sm', `${radiusSm}px`);
-      this.style.setProperty('--f1genz-sapo-review-radius-xs', `${radiusXs}px`);
-      this.style.setProperty('--f1genz-sapo-review-verified', config.verifiedColor || RENDER_DEFAULTS.verifiedColor);
-      this.style.setProperty('--f1genz-sapo-review-reply-bg', config.replyBgColor || RENDER_DEFAULTS.replyBgColor);
-      this.style.setProperty('--f1genz-sapo-review-reply-border', config.replyBorderColor || RENDER_DEFAULTS.replyBorderColor);
+    syncPortalContext(portal) {
+      if (!portal) return;
+      applyThemeVars(portal, this.config);
+      if (this.isConnected && typeof window.getComputedStyle === 'function') {
+        const computed = window.getComputedStyle(this);
+        ['--f1genz-sapo-review-font-size', '--f1genz-sapo-review-scale', '--f1genz-sapo-review-scaled-font-size'].forEach((prop) => {
+          const val = computed.getPropertyValue(prop).trim();
+          if (val) portal.style.setProperty(prop, val);
+          else if (typeof portal.style.removeProperty === 'function') portal.style.removeProperty(prop);
+        });
+      }
+      const langHost = typeof this.closest === 'function' ? this.closest('[lang]') : null;
+      const dirHost = typeof this.closest === 'function' ? this.closest('[dir]') : null;
+      const langVal = langHost ? langHost.getAttribute('lang') : '';
+      const dirVal = dirHost ? dirHost.getAttribute('dir') : '';
+      if (langVal) portal.setAttribute('lang', langVal);
+      else if (typeof portal.removeAttribute === 'function') portal.removeAttribute('lang');
+      if (dirVal) portal.setAttribute('dir', dirVal);
+      else if (typeof portal.removeAttribute === 'function') portal.removeAttribute('dir');
+    }
+
+    getPortal(slot) {
+      const portal = this._portals[slot];
+      return portal && portal.isConnected !== false ? portal : null;
+    }
+
+    ensurePortal(slot) {
+      const root = resolvePortalRoot();
+      if (!root) return null;
+      let portal = this._portals[slot];
+      if (portal) {
+        if (portal.parentNode !== root) root.appendChild(portal);
+        this.syncPortalContext(portal);
+        return portal;
+      }
+      portal = document.createElement('div');
+      portal.className = 'f1genz-sapo-review-portal';
+      portal.setAttribute('data-f1genz-sapo-review-portal', slot);
+      portal.setAttribute('data-f1genz-sapo-portal-owner', String(this._uid));
+      portal.setAttribute('data-f1genz-runtime-owned', '1');
+      if (typeof this.handleClick === 'function') portal.addEventListener('click', (ev) => this.handleClick(ev));
+      if (typeof this.handleChange === 'function') portal.addEventListener('change', (ev) => this.handleChange(ev));
+      if (typeof this.handleInput === 'function') portal.addEventListener('input', (ev) => this.handleInput(ev));
+      this.syncPortalContext(portal);
+      root.appendChild(portal);
+      this._portals[slot] = portal;
+      return portal;
+    }
+
+    destroyPortal(slot, returnFocus = false) {
+      const portal = this._portals[slot];
+      const hadContent = Boolean(portal && portal.childElementCount > 0);
+      if (portal && typeof portal.remove === 'function') portal.remove();
+      delete this._portals[slot];
+      unlockScroll(`${this._uid}:${slot}`);
+      if (returnFocus && hadContent) this.returnDialogFocus(slot);
+    }
+
+    teardownPortals() {
+      Object.keys(this._portals).forEach((slot) => this.destroyPortal(slot, false));
+      this._dialogOpeners = {};
+    }
+
+    renderPortal(slot, markup) {
+      const nextMarkup = markup || '';
+      if (!nextMarkup || this.isConnected === false) {
+        this.destroyPortal(slot, this.isConnected !== false);
+        return;
+      }
+      const existing = this._portals[slot];
+      const wasOpen = Boolean(existing && existing.childElementCount > 0);
+      const opening = !wasOpen;
+      if (opening) this.rememberDialogOpener(slot);
+      const portal = this.ensurePortal(slot);
+      if (!portal) return;
+      if (portal.innerHTML === nextMarkup) {
+        lockScroll(`${this._uid}:${slot}`);
+        return;
+      }
+      const savedFocus = saveFocusWithin(portal);
+      portal.innerHTML = nextMarkup;
+      lockScroll(`${this._uid}:${slot}`);
+      const hasActive = typeof portal.contains === 'function' && portal.contains(document.activeElement);
+      if (opening) this.focusDialog(portal);
+      else if (!restoreFocusWithin(portal, savedFocus) && !hasActive) this.focusDialog(portal);
     }
 
     renderTemplate(markup) {
+      const savedFocus = saveFocusWithin(this);
       this.innerHTML = markup || '';
+      restoreFocusWithin(this, savedFocus);
     }
 
     renderPlaceholder(message) {
       this.renderTemplate(message ? `<div class="f1genz-sapo-review-placeholder">${escapeHTML(message)}</div>` : '');
+    }
+
+    rememberDialogOpener(slot) {
+      const trigger = this._lastTrigger && this._lastTrigger.isConnected ? this._lastTrigger : document.activeElement;
+      this._lastTrigger = null;
+      if (!this._dialogOpeners) this._dialogOpeners = {};
+      this._dialogOpeners[slot] = trigger && trigger !== document.body ? { node: trigger, saved: captureElementIdentity(trigger) } : null;
+    }
+
+    focusDialog(container) {
+      if (!container) return;
+      const dialog = container.querySelector('[role="dialog"]');
+      const target = getFocusableElements(container)[0] || dialog;
+      if (!target) return;
+      if (target === dialog) target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+    }
+
+    returnDialogFocus(slot) {
+      const opener = this._dialogOpeners && this._dialogOpeners[slot];
+      if (this._dialogOpeners) this._dialogOpeners[slot] = null;
+      if (!this.isConnected || !opener) return;
+      if (opener.node.isConnected) {
+        opener.node.focus({ preventScroll: true });
+        return;
+      }
+      restoreFocusWithin(this, opener.saved);
+    }
+
+    settleDialogFocus(container) {
+      if (!container) return;
+      const target = resolveSettledDialogFocus(container, document.activeElement);
+      if (!target) return;
+      if (!target.matches(FOCUSABLE_SELECTOR)) target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+    }
+
+    trapDialogFocus(event, container) {
+      if (!container) return;
+      const next = nextFocusTrapTarget(getFocusableElements(container), document.activeElement, event.shiftKey);
+      if (next) {
+        event.preventDefault();
+        next.focus();
+      }
     }
   }
 
@@ -1180,6 +1481,11 @@
       this._formTitleId = `f1genz-sapo-review-form-title-${Math.random().toString(36).slice(2)}`;
       this._reviewDetailTitleId = `f1genz-sapo-review-detail-title-${Math.random().toString(36).slice(2)}`;
       this.handleKeydown = (event) => {
+        if (event.key === 'Tab') {
+          const slot = this.state.lightboxOpen ? 'lightbox' : this.state.reviewDetailKey || this.state.formOpen ? 'modal' : '';
+          if (slot) this.trapDialogFocus(event, this.getPortal(slot));
+          return;
+        }
         if (event.key === 'Escape') {
           if (this.state.lightboxOpen) this.closeLightbox();
           else if (this.state.reviewDetailKey) this.closeReviewDetail();
@@ -1245,6 +1551,7 @@
 
     disconnectedCallback() {
       window.removeEventListener('keydown', this.handleKeydown);
+      window.clearTimeout(this._closeTimer);
       if (this._resizeBound) {
         window.removeEventListener('resize', this.handleResize);
         this._resizeBound = false;
@@ -1253,6 +1560,11 @@
         window.cancelAnimationFrame(this._resizeFrame);
         this._resizeFrame = 0;
       }
+      this.state.formOpen = false;
+      this.state.reviewDetailKey = '';
+      this.state.lightboxOpen = false;
+      this.state.formSubmitting = false;
+      this.teardownPortals();
       this.syncPreviewUrls([]);
     }
 
@@ -1444,15 +1756,21 @@
 
     ensureReviewShell() {
       if (this.querySelector('[data-f1genz-sapo-review-region="summary"]')) return;
-      this.renderTemplate('<div class="f1genz-sapo-review-preview"><div data-f1genz-sapo-review-region="summary"></div><div data-f1genz-sapo-review-region="list"></div><div data-f1genz-sapo-review-region="modal"></div><div data-f1genz-sapo-review-region="lightbox"></div></div>');
+      this.renderTemplate('<div class="f1genz-sapo-review-preview"><div data-f1genz-sapo-review-region="summary"></div><div data-f1genz-sapo-review-region="list"></div></div>');
     }
 
     updateReviewRegion(name, markup) {
+      if (name === 'modal' || name === 'lightbox') {
+        this.renderPortal(name, markup);
+        return;
+      }
       const node = this.querySelector(`[data-f1genz-sapo-review-region="${name}"]`);
       if (!node) return;
       const nextMarkup = markup || '';
       if (node.innerHTML !== nextMarkup) {
+        const savedFocus = saveFocusWithin(node);
         node.innerHTML = nextMarkup;
+        restoreFocusWithin(node, savedFocus);
       }
     }
 
@@ -1567,6 +1885,7 @@
       }
       const actionNode = source.closest('[data-action], [data-filter-star], [data-filter-media]');
       if (!actionNode) return;
+      this._lastTrigger = actionNode;
 
       const filterStar = actionNode.getAttribute('data-filter-star');
       const filterMedia = actionNode.getAttribute('data-filter-media');
@@ -1642,7 +1961,7 @@
         return;
       }
       if (action === 'trigger-file') {
-        const input = this.querySelector('#f1genz-sapo-review-input-media');
+        const input = (this.getPortal('modal') || this).querySelector('.f1genz-sapo-review-file-input');
         if (input) input.click();
         return;
       }
@@ -1709,7 +2028,7 @@
         if (this.state.sortBy === 'oldest') this.ensureReviewsLoaded({ all: true });
         return;
       }
-      if (target.id === 'f1genz-sapo-review-input-media') {
+      if (target.classList.contains('f1genz-sapo-review-file-input')) {
         const nextFiles = Array.from(target.files || []);
         this.state.formError = '';
         target.value = '';
@@ -1755,21 +2074,23 @@
     handleInput(event) {
       const target = event.target;
       if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
-      if (target.id === 'f1genz-sapo-review-input-title') this.state.formDraft.title = target.value;
-      if (target.id === 'f1genz-sapo-review-input-content') this.state.formDraft.content = target.value;
-      if (target.id === 'f1genz-sapo-review-input-author') this.state.formDraft.author = target.value;
-      if (target.id === 'f1genz-sapo-review-input-email') this.state.formDraft.email = target.value;
-      if (target.id === 'f1genz-sapo-review-input-phone') this.state.formDraft.phone = target.value;
-      if (target.id === 'f1genz-sapo-review-input-video-url') this.state.formDraft.videoUrl = target.value;
+      if (target.name === 'title') this.state.formDraft.title = target.value;
+      if (target.name === 'content') this.state.formDraft.content = target.value;
+      if (target.name === 'author') this.state.formDraft.author = target.value;
+      if (target.name === 'email') this.state.formDraft.email = target.value;
+      if (target.name === 'phone') this.state.formDraft.phone = target.value;
+      if (target.name === 'videoUrl') this.state.formDraft.videoUrl = target.value;
     }
 
     async openForm() {
+      window.clearTimeout(this._closeTimer);
       try {
         this.config = await getWidgetConfig(this.apiUrl, this.storeDomain, { force: true });
         this.applyTheme(this.config);
       } catch {
         this.config = normalizeWidgetConfig(this.config);
       }
+      if (this.isConnected === false) return;
       if (!this.reviewToken) {
         if (this.shouldRequireLogin) {
           window.location.href = ACCOUNT_LOGIN_URL;
@@ -1777,7 +2098,7 @@
         }
         if (requiresPurchaseIdentity(this.config)) {
           const eligible = await this.refreshPurchaseEligibility({ force: true });
-          if (!eligible) return;
+          if (!eligible || this.isConnected === false) return;
         }
       }
       this.state.reviewDetailKey = '';
@@ -1800,6 +2121,8 @@
     }
 
     closeForm() {
+      if (this.state.formSubmitting) return;
+      window.clearTimeout(this._closeTimer);
       this.state.formOpen = false;
       this.state.formRating = 0;
       this.state.formFiles = [];
@@ -1824,6 +2147,7 @@
     }
 
     async submitForm() {
+      if (this.state.formSubmitting) return;
       const title = this.state.formDraft.title.trim();
       const content = this.state.formDraft.content.trim();
       const author = this.state.formDraft.author.trim();
@@ -1967,12 +2291,14 @@
         this.state.formFiles = [];
         this.state.formDraft = { title: '', content: '', author: '', email: '', phone: '', videoUrl: '' };
         this.renderModalRegion();
+        this.settleDialogFocus(this.getPortal('modal'));
         await this.reloadData(false);
-        window.setTimeout(() => this.closeForm(), 2500);
+        this._closeTimer = window.setTimeout(() => this.closeForm(), 2500);
       } catch (error) {
         this.state.formSubmitting = false;
         this.state.formError = publicErrorMessage(error, 'Gửi thất bại. Vui lòng thử lại sau.');
         this.renderModalRegion();
+        this.settleDialogFocus(this.getPortal('modal'));
       }
     }
 
@@ -2128,7 +2454,7 @@
     renderFormModal() {
       if (!this.state.formOpen) return '';
       if (this.state.formSuccess) {
-        return `<div class="f1genz-sapo-review-modal-overlay" data-kind="f1genz-sapo-review-form"><div class="f1genz-sapo-review-modal-box"><div class="f1genz-sapo-review-modal-body"><div class="f1genz-sapo-review-placeholder" role="status">${escapeHTML(this.state.formSuccess)}</div></div></div></div>`;
+        return `<div class="f1genz-sapo-review-modal-overlay" data-kind="f1genz-sapo-review-form"><div class="f1genz-sapo-review-modal-box" role="dialog" aria-modal="true" aria-label="Đánh giá đã gửi"><div class="f1genz-sapo-review-modal-body"><div class="f1genz-sapo-review-placeholder" role="status">${escapeHTML(this.state.formSuccess)}</div></div><div class="f1genz-sapo-review-modal-footer"><button type="button" class="f1genz-sapo-review-btn" data-action="close-form">Đóng</button></div></div></div>`;
       }
 
       const accept = [];
@@ -2143,15 +2469,15 @@
             <div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label">Điểm số *</label><div class="f1genz-sapo-review-modal-stars">
                 ${[1, 2, 3, 4, 5].map((rating) => `<button type="button" class="f1genz-sapo-review-modal-star" data-action="set-rating" data-rating="${rating}" aria-label="${rating} sao">${renderStar(this.config, rating <= this.state.formRating, 32)}</button>`).join('')}
               </div></div>
-            ${this.config.formTitleMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-title">Tiêu đề${this.config.formTitleMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-title" name="title" maxlength="100" placeholder="Tóm tắt đánh giá…" value="${escapeHTML(draft.title)}"></div>` : ''}
-            ${getFormContentMode(this.config) !== 'hidden' ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-content">Nội dung${getFormContentMode(this.config) === 'required' ? ' *' : ''}</label><textarea class="f1genz-sapo-review-textarea" id="f1genz-sapo-review-input-content" name="content" maxlength="2000" placeholder="Chia sẻ cảm nhận của bạn về sản phẩm này…">${escapeHTML(draft.content)}</textarea></div>` : ''}
-            <div class="f1genz-sapo-review-modal-row"><div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-author">Họ Tên *</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-author" name="author" autocomplete="name" maxlength="100" placeholder="Nguyễn Văn A" value="${escapeHTML(draft.author)}"></div>
-              ${formEmailMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-email">Email${formEmailMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-email" name="email" autocomplete="email" spellcheck="false" maxlength="200" type="email" placeholder="email@gmail.com" value="${escapeHTML(draft.email)}"></div>` : ''}
+            ${this.config.formTitleMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('title')}">Tiêu đề${this.config.formTitleMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="${this.fieldId('title')}" name="title" maxlength="100" placeholder="Tóm tắt đánh giá…" value="${escapeHTML(draft.title)}"></div>` : ''}
+            ${getFormContentMode(this.config) !== 'hidden' ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('content')}">Nội dung${getFormContentMode(this.config) === 'required' ? ' *' : ''}</label><textarea class="f1genz-sapo-review-textarea" id="${this.fieldId('content')}" name="content" maxlength="2000" placeholder="Chia sẻ cảm nhận của bạn về sản phẩm này…">${escapeHTML(draft.content)}</textarea></div>` : ''}
+            <div class="f1genz-sapo-review-modal-row"><div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('author')}">Họ Tên *</label><input class="f1genz-sapo-review-input" id="${this.fieldId('author')}" name="author" autocomplete="name" maxlength="100" placeholder="Nguyễn Văn A" value="${escapeHTML(draft.author)}"></div>
+              ${formEmailMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('email')}">Email${formEmailMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="${this.fieldId('email')}" name="email" autocomplete="email" spellcheck="false" maxlength="200" type="email" placeholder="email@gmail.com" value="${escapeHTML(draft.email)}"></div>` : ''}
             </div>
-            ${formPhoneMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-phone">Số điện thoại${formPhoneMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-phone" name="phone" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="0987123456" value="${escapeHTML(draft.phone)}"></div>` : ''}
+            ${formPhoneMode !== 'hidden' ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('phone')}">Số điện thoại${formPhoneMode === 'required' ? ' *' : ''}</label><input class="f1genz-sapo-review-input" id="${this.fieldId('phone')}" name="phone" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="0987123456" value="${escapeHTML(draft.phone)}"></div>` : ''}
             ${requiresPurchaseIdentity(this.config) && !this.reviewToken ? `<div class="f1genz-sapo-review-form-hint">Ch\u1ec9 kh\u00e1ch \u0111\u00e3 mua s\u1ea3n ph\u1ea9m m\u1edbi c\u00f3 th\u1ec3 g\u1eedi \u0111\u00e1nh gi\u00e1. App s\u1ebd x\u00e1c minh b\u1eb1ng Email ho\u1eb7c S\u1ed1 \u0111i\u1ec7n tho\u1ea1i.</div>` : ''}
-            ${this.config.allowVideo ? `<div class="f1genz-sapo-review-form-group f1genz-sapo-review-video-link"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-video-url">Link YouTube/Vimeo</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-video-url" name="videoUrl" inputmode="url" spellcheck="false" maxlength="2000" placeholder="https://youtube.com/watch?v=... hoặc https://vimeo.com/..." value="${escapeHTML(draft.videoUrl)}"><div class="f1genz-sapo-review-form-hint">Dán link HTTPS nếu không upload video file.</div></div>` : ''}
-            ${(this.config.allowImage || this.config.allowVideo) ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-media">Đính kèm ${this.config.allowImage && this.config.allowVideo ? 'Ảnh/Video' : this.config.allowImage ? 'Ảnh' : 'Video'}</label><div class="f1genz-sapo-review-form-hint">Tối đa 5 tệp. Ảnh tối đa 5MB (tự nén khi cần), video tối đa 2MB.</div><div class="f1genz-sapo-review-file-wrap"><input id="f1genz-sapo-review-input-media" class="f1genz-sapo-review-file-input" type="file" multiple accept="${accept.join(',')}" hidden tabindex="-1" aria-hidden="true" style="display:none!important;position:absolute;width:0;height:0;opacity:0;pointer-events:none"><label for="f1genz-sapo-review-input-media" class="f1genz-sapo-review-btn--outline f1genz-sapo-review-file-trigger">Chọn tệp…</label><span class="f1genz-sapo-review-file-note">${this.state.formFiles.length ? `${this.state.formFiles.length} tệp đã chọn` : 'Chưa chọn tệp nào'}</span></div>
+            ${this.config.allowVideo ? `<div class="f1genz-sapo-review-form-group f1genz-sapo-review-video-link"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('video-url')}">Link YouTube/Vimeo</label><input class="f1genz-sapo-review-input" id="${this.fieldId('video-url')}" name="videoUrl" inputmode="url" spellcheck="false" maxlength="2000" placeholder="https://youtube.com/watch?v=... hoặc https://vimeo.com/..." value="${escapeHTML(draft.videoUrl)}"><div class="f1genz-sapo-review-form-hint">Dán link HTTPS nếu không upload video file.</div></div>` : ''}
+            ${(this.config.allowImage || this.config.allowVideo) ? `<div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('media')}">Đính kèm ${this.config.allowImage && this.config.allowVideo ? 'Ảnh/Video' : this.config.allowImage ? 'Ảnh' : 'Video'}</label><div class="f1genz-sapo-review-form-hint">Tối đa 5 tệp. Ảnh tối đa 5MB (tự nén khi cần), video tối đa 2MB.</div><div class="f1genz-sapo-review-file-wrap"><input id="${this.fieldId('media')}" class="f1genz-sapo-review-file-input" type="file" multiple accept="${accept.join(',')}" hidden tabindex="-1" aria-hidden="true" style="display:none!important;position:absolute;width:0;height:0;opacity:0;pointer-events:none"><label for="${this.fieldId('media')}" class="f1genz-sapo-review-btn--outline f1genz-sapo-review-file-trigger">Chọn tệp…</label><span class="f1genz-sapo-review-file-note">${this.state.formFiles.length ? `${this.state.formFiles.length} tệp đã chọn` : 'Chưa chọn tệp nào'}</span></div>
               ${this.state.formFiles.length ? `<div class="f1genz-sapo-review-file-preview">
                 ${this.state.formFiles.map((file, index) => `<div class="f1genz-sapo-review-file-thumb">
                   ${file.type.startsWith('video/') ? `<video src="${this.previewUrls[index] || ''}" muted></video>` : `<img src="${this.previewUrls[index] || ''}" alt="${escapeHTML(file.name)}" decoding="async">`}
@@ -2170,7 +2496,7 @@
         : isDirectVideoUrl(item.src)
           ? `<video src="${escapeHTML(item.src)}" controls preload="metadata" playsinline></video>`
           : `<a class="f1genz-sapo-review-btn" href="${escapeHTML(item.src)}" target="_blank" rel="nofollow ugc noopener noreferrer">Mở video</a>`;
-      return `<div class="f1genz-sapo-review-lightbox" data-action="close-lightbox" data-kind="f1genz-sapo-review-lightbox"><div class="f1genz-sapo-review-lightbox__inner"><button type="button" class="f1genz-sapo-review-lightbox__close" data-action="close-lightbox" aria-label="Đóng">✕</button>
+      return `<div class="f1genz-sapo-review-lightbox" data-action="close-lightbox" data-kind="f1genz-sapo-review-lightbox" role="dialog" aria-modal="true" aria-label="Xem ảnh đánh giá"><div class="f1genz-sapo-review-lightbox__inner"><button type="button" class="f1genz-sapo-review-lightbox__close" data-action="close-lightbox" aria-label="Đóng">✕</button>
           ${this.state.lightboxItems.length > 1 ? '<button type="button" class="f1genz-sapo-review-lightbox__nav f1genz-sapo-review-lightbox__prev" data-action="prev-lightbox" aria-label="Ảnh trước">‹</button>' : ''}
           ${item.type === 'video' ? videoMarkup : `<img src="${escapeHTML(item.src)}" decoding="async" alt="">`}
           ${this.state.lightboxItems.length > 1 ? '<button type="button" class="f1genz-sapo-review-lightbox__nav f1genz-sapo-review-lightbox__next" data-action="next-lightbox" aria-label="Ảnh sau">›</button>' : ''}
@@ -2188,6 +2514,10 @@
       super();
       this._formTitleId = `f1genzapp-qna-form-title-${Math.random().toString(36).slice(2)}`;
       this.handleKeydown = (event) => {
+        if (event.key === 'Tab' && this.state.formOpen) {
+          this.trapDialogFocus(event, this.getPortal('modal'));
+          return;
+        }
         if (event.key === 'Escape' && this.state.formOpen) this.closeForm();
       };
       this.state = {
@@ -2216,6 +2546,10 @@
 
     disconnectedCallback() {
       window.removeEventListener('keydown', this.handleKeydown);
+      window.clearTimeout(this._closeTimer);
+      this.state.formOpen = false;
+      this.state.formSubmitting = false;
+      this.teardownPortals();
     }
 
     async initialize() {
@@ -2254,6 +2588,7 @@
       }
       const actionNode = source.closest('[data-action]');
       if (!actionNode) return;
+      this._lastTrigger = actionNode;
 
       const action = actionNode.getAttribute('data-action');
       if (action === 'open-form') {
@@ -2304,7 +2639,13 @@
       } catch {}
     }
 
+    renderModalPortal() {
+      this.renderPortal('modal', this.renderFormModal());
+    }
+
     async openForm() {
+      window.clearTimeout(this._closeTimer);
+      if (this.isConnected === false) return;
       if (this.shouldRequireLogin) {
         window.location.href = ACCOUNT_LOGIN_URL;
         return;
@@ -2314,27 +2655,30 @@
       this.state.formSubmitting = false;
       this.state.formError = '';
       this.state.formSuccess = '';
-      this.render();
+      this.renderModalPortal();
     }
 
     closeForm() {
+      if (this.state.formSubmitting) return;
+      window.clearTimeout(this._closeTimer);
       this.state.formOpen = false;
       this.state.formDraft = { author: '', email: '', question: '' };
       this.state.formSubmitting = false;
       this.state.formError = '';
       this.state.formSuccess = '';
-      this.render();
+      this.renderModalPortal();
     }
 
     handleInput(event) {
       const target = event.target;
       if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
-      if (target.id === 'f1genz-sapo-review-input-author') this.state.formDraft.author = target.value;
-      if (target.id === 'f1genz-sapo-review-input-email') this.state.formDraft.email = target.value;
-      if (target.id === 'f1genz-sapo-review-input-question') this.state.formDraft.question = target.value;
+      if (target.name === 'author') this.state.formDraft.author = target.value;
+      if (target.name === 'email') this.state.formDraft.email = target.value;
+      if (target.name === 'question') this.state.formDraft.question = target.value;
     }
 
     async submitForm() {
+      if (this.state.formSubmitting) return;
       if (this.shouldRequireLogin) {
         window.location.href = ACCOUNT_LOGIN_URL;
         return;
@@ -2346,48 +2690,48 @@
 
       if (!author) {
         this.state.formError = 'Vui lòng nhập Họ Tên';
-        this.render();
+        this.renderModalPortal();
         return;
       }
       if (author.length < 2) {
         this.state.formError = 'Họ Tên phải có ít nhất 2 ký tự';
-        this.render();
+        this.renderModalPortal();
         return;
       }
       if (author.length > 100) {
         this.state.formError = 'Họ Tên tối đa 100 ký tự';
-        this.render();
+        this.renderModalPortal();
         return;
       }
       if (!question) {
         this.state.formError = 'Vui lòng nhập câu hỏi';
-        this.render();
+        this.renderModalPortal();
         return;
       }
       if (question.length < 5) {
         this.state.formError = 'Câu hỏi phải có ít nhất 5 ký tự';
-        this.render();
+        this.renderModalPortal();
         return;
       }
       if (question.length > 1000) {
         this.state.formError = 'Câu hỏi tối đa 1000 ký tự';
-        this.render();
+        this.renderModalPortal();
         return;
       }
       if (email && !isValidEmail(email)) {
         this.state.formError = 'Email không đúng định dạng';
-        this.render();
+        this.renderModalPortal();
         return;
       }
       if (email && email.length > 200) {
         this.state.formError = 'Email tối đa 200 ký tự';
-        this.render();
+        this.renderModalPortal();
         return;
       }
 
       this.state.formSubmitting = true;
       this.state.formError = '';
-      this.render();
+      this.renderModalPortal();
 
       try {
         const payload = { author, question };
@@ -2400,13 +2744,15 @@
         this.state.formSubmitting = false;
         this.state.formSuccess = 'Câu hỏi đã được gửi. Chúng tôi sẽ phản hồi sớm nhất.';
         this.state.formDraft = { author: '', email: '', question: '' };
-        this.render();
+        this.renderModalPortal();
+        this.settleDialogFocus(this.getPortal('modal'));
         await this.reloadData(false);
-        window.setTimeout(() => this.closeForm(), 2500);
+        this._closeTimer = window.setTimeout(() => this.closeForm(), 2500);
       } catch (error) {
         this.state.formSubmitting = false;
         this.state.formError = publicErrorMessage(error, 'Gửi thất bại. Vui lòng thử lại sau.');
-        this.render();
+        this.renderModalPortal();
+        this.settleDialogFocus(this.getPortal('modal'));
       }
     }
 
@@ -2440,18 +2786,19 @@
     renderFormModal() {
       if (!this.state.formOpen) return '';
       if (this.state.formSuccess) {
-        return `<div class="f1genz-sapo-review-modal-overlay" data-kind="f1genz-sapo-review-qna-form"><div class="f1genz-sapo-review-modal-box"><div class="f1genz-sapo-review-modal-body"><div class="f1genz-sapo-review-placeholder" role="status">${escapeHTML(this.state.formSuccess)}</div></div></div></div>`;
+        return `<div class="f1genz-sapo-review-modal-overlay" data-kind="f1genz-sapo-review-qna-form"><div class="f1genz-sapo-review-modal-box" role="dialog" aria-modal="true" aria-label="Câu hỏi đã gửi"><div class="f1genz-sapo-review-modal-body"><div class="f1genz-sapo-review-placeholder" role="status">${escapeHTML(this.state.formSuccess)}</div></div><div class="f1genz-sapo-review-modal-footer"><button type="button" class="f1genz-sapo-review-btn" data-action="close-form">Đóng</button></div></div></div>`;
       }
 
       const draft = this.state.formDraft;
 
       return `<div class="f1genz-sapo-review-modal-overlay" data-kind="f1genz-sapo-review-qna-form"><div class="f1genz-sapo-review-modal-box" role="dialog" aria-modal="true" aria-labelledby="${this._formTitleId}"><div class="f1genz-sapo-review-modal-header"><h3 class="f1genz-sapo-review-modal-title" id="${this._formTitleId}">Đặt câu hỏi</h3><button type="button" class="f1genz-sapo-review-modal-close" data-action="close-form" aria-label="Đóng">✕</button></div><div class="f1genz-sapo-review-modal-body">
             ${this.state.formError ? `<div class="f1genz-sapo-review-alert" role="alert">${escapeHTML(this.state.formError)}</div>` : ''}
-            <div class="f1genz-sapo-review-modal-row"><div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-author">Họ Tên *</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-author" name="author" autocomplete="name" maxlength="100" placeholder="Nguyễn Văn A" value="${escapeHTML(draft.author)}"></div><div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-email">Email</label><input class="f1genz-sapo-review-input" id="f1genz-sapo-review-input-email" name="email" autocomplete="email" spellcheck="false" maxlength="200" type="email" placeholder="email@gmail.com" value="${escapeHTML(draft.email)}"></div></div><div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="f1genz-sapo-review-input-question">Câu hỏi *</label><textarea class="f1genz-sapo-review-textarea" id="f1genz-sapo-review-input-question" name="question" maxlength="1000" placeholder="Bạn muốn hỏi gì về sản phẩm này?">${escapeHTML(draft.question)}</textarea></div></div><div class="f1genz-sapo-review-modal-footer"><button type="button" class="f1genz-sapo-review-btn" data-action="submit-form" ${this.state.formSubmitting ? 'disabled' : ''}>${this.state.formSubmitting ? 'Đang gửi…' : 'Gửi câu hỏi'}</button><button type="button" class="f1genz-sapo-review-btn f1genz-sapo-review-btn--outline" data-action="close-form" ${this.state.formSubmitting ? 'disabled' : ''}>Hủy</button></div></div></div>`;
+            <div class="f1genz-sapo-review-modal-row"><div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('author')}">Họ Tên *</label><input class="f1genz-sapo-review-input" id="${this.fieldId('author')}" name="author" autocomplete="name" maxlength="100" placeholder="Nguyễn Văn A" value="${escapeHTML(draft.author)}"></div><div class="f1genz-sapo-review-form-group" style="flex:1"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('email')}">Email</label><input class="f1genz-sapo-review-input" id="${this.fieldId('email')}" name="email" autocomplete="email" spellcheck="false" maxlength="200" type="email" placeholder="email@gmail.com" value="${escapeHTML(draft.email)}"></div></div><div class="f1genz-sapo-review-form-group"><label class="f1genz-sapo-review-form-label" for="${this.fieldId('question')}">Câu hỏi *</label><textarea class="f1genz-sapo-review-textarea" id="${this.fieldId('question')}" name="question" maxlength="1000" placeholder="Bạn muốn hỏi gì về sản phẩm này?">${escapeHTML(draft.question)}</textarea></div></div><div class="f1genz-sapo-review-modal-footer"><button type="button" class="f1genz-sapo-review-btn" data-action="submit-form" ${this.state.formSubmitting ? 'disabled' : ''}>${this.state.formSubmitting ? 'Đang gửi…' : 'Gửi câu hỏi'}</button><button type="button" class="f1genz-sapo-review-btn f1genz-sapo-review-btn--outline" data-action="close-form" ${this.state.formSubmitting ? 'disabled' : ''}>Hủy</button></div></div></div>`;
     }
 
     render() {
       if (this.config.allowQnA === false) {
+        this.teardownPortals();
         this.renderTemplate('');
         return;
       }
@@ -2466,9 +2813,9 @@
               ${askAction}
             </div></div>
           ${this.renderQuestions()}
-          ${this.renderFormModal()}
         </div>`,
       );
+      this.renderModalPortal();
     }
   }
 

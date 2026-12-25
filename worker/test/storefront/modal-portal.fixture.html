@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>F1GENZ Sapo Review Modal Portal Regression Fixture</title>
+  <link rel="stylesheet" href="/storefront/f1genz-storefront.css">
+  <script>
+    window.__F1GENZ_STOREFRONT_CONFIG = {
+      apiUrl: window.location.origin,
+      storeDomain: "demo.mysapo.net",
+      autoProductSchema: false
+    };
+  </script>
+  <script src="/storefront/f1genz-storefront.js" defer></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+    .theme-sticky-header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 56px;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      background: #0f172a;
+      color: #ffffff;
+      font-weight: 700;
+    }
+    #PageContainer.is-moved-by-drawer {
+      position: relative;
+      z-index: 1;
+      margin-top: 56px;
+      padding: 24px 16px 40px;
+      background: #ffffff;
+      transform: translate3d(0, 0, 0);
+      will-change: transform;
+      filter: saturate(1);
+      contain: layout paint;
+    }
+    .theme-hero-spacer {
+      height: 4800px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 24px;
+      margin-bottom: 32px;
+      background: linear-gradient(180deg, #e2e8f0 0%, #f8fafc 100%);
+      border-radius: 12px;
+    }
+    #widget-host {
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+    .theme-footer-spacer {
+      height: 1400px;
+      margin-top: 40px;
+      padding: 24px;
+      background: #f8fafc;
+      border-radius: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header class="theme-sticky-header">Sapo Theme Sticky Header (z-index: 1000)</header>
+
+  <div id="PageContainer" class="is-moved-by-drawer">
+    <section class="theme-hero-spacer">
+      <h1>Sản phẩm kiểm thử Sapo Review (Transformed Ancestor)</h1>
+      <p>Khối mô tả dài mô phỏng trang sản phẩm Sapo nhiều ảnh (cao &gt; 6000px).</p>
+    </section>
+
+    <main id="widget-host" lang="en" dir="ltr">
+      <f1genz-reviews product-id="1074668505" storeDomain="demo.mysapo.net" style="--f1genz-sapo-review-scale: 1.125;"></f1genz-reviews>
+    </main>
+
+    <footer class="theme-footer-spacer">
+      <p>Theme footer dưới widget đánh giá Sapo</p>
+    </footer>
+  </div>
+</body>
+</html>

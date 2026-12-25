@@ -22,7 +22,10 @@ f1genz-rating-badge :focus-visible,
 f1genz-curated-slider :focus,
 f1genz-curated-slider :focus-visible,
 .f1genz-sp-root :focus,
-.f1genz-sp-root :focus-visible {
+.f1genz-sp-root :focus-visible,
+.f1genz-sapo-review-portal :focus,
+.f1genz-sapo-review-portal :focus-visible,
+.f1genz-sapo-review-portal :focus-within {
   outline: none;
 }
 
@@ -58,7 +61,8 @@ f1genz-reviews,
 f1genz-reviews-panel,
 f1genz-qna-panel,
 f1genz-rating-badge,
-f1genz-curated-slider {
+f1genz-curated-slider,
+.f1genz-sapo-review-portal {
   --f1genz-sapo-review-font-size: 17px;
   --f1genz-sapo-review-scale: 1;
   --f1genz-sapo-review-accent: #f59e0b;
@@ -85,7 +89,8 @@ f1genz-curated-slider {
 f1genz-reviews,
 f1genz-reviews-panel,
 f1genz-qna-panel,
-f1genz-curated-slider {
+f1genz-curated-slider,
+.f1genz-sapo-review-portal {
   display: block;
   font-size: var(--f1genz-sapo-review-scaled-font-size, var(--f1genz-sapo-review-font-size));
   font-size: calc(var(--f1genz-sapo-review-font-size) * var(--f1genz-sapo-review-scale));
@@ -109,10 +114,12 @@ f1genz-reviews,
 f1genz-reviews-panel,
 f1genz-qna-panel,
 f1genz-rating-badge,
+.f1genz-sapo-review-portal,
 f1genz-reviews *,
 f1genz-reviews-panel *,
 f1genz-qna-panel *,
 f1genz-rating-badge *,
+.f1genz-sapo-review-portal *,
 f1genz-reviews *::before,
 f1genz-reviews *::after,
 f1genz-reviews-panel *::before,
@@ -120,7 +127,9 @@ f1genz-reviews-panel *::after,
 f1genz-qna-panel *::before,
 f1genz-qna-panel *::after,
 f1genz-rating-badge *::before,
-f1genz-rating-badge *::after {
+f1genz-rating-badge *::after,
+.f1genz-sapo-review-portal *::before,
+.f1genz-sapo-review-portal *::after {
   box-sizing: border-box;
 }
 
@@ -983,10 +992,26 @@ f1genz-rating-badge *::after {
   font-size: 0.84em;
 }
 
+.f1genz-sapo-review-portal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483640;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+.f1genz-sapo-review-portal[data-f1genz-sapo-review-portal="lightbox"] {
+  z-index: 2147483641;
+}
+
+.f1genz-sapo-review-portal > * {
+  pointer-events: auto;
+}
+
 .f1genz-sapo-review-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 99999;
+  z-index: 2147483640;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1210,7 +1235,7 @@ label.f1genz-sapo-review-file-trigger {
 .f1genz-sapo-review-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 100000;
+  z-index: 2147483641;
   display: flex;
   align-items: center;
   justify-content: center;
